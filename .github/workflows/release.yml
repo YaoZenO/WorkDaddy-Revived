@@ -1,0 +1,119 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing or new tag to attach release assets to (e.g. v1.2.26)'
+        required: true
+        type: string
+      platforms:
+        description: 'Platforms to build (all | linux | windows)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - linux
+          - windows
+
+permissions:
+  contents: write
+
+jobs:
+  resolve-meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      build_linux: ${{ steps.meta.outputs.build_linux }}
+      build_windows: ${{ steps.meta.outputs.build_windows }}
+    steps:
+      - id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            PLATFORMS="${{ inputs.platforms }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            PLATFORMS="all"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          if [ "$PLATFORMS" = "all" ] || [ "$PLATFORMS" = "linux" ]; then
+            echo "build_linux=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_linux=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$PLATFORMS" = "all" ] || [ "$PLATFORMS" = "windows" ]; then
+            echo "build_windows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_windows=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-linux:
+    needs: resolve-meta
+    if: needs.resolve-meta.outputs.build_linux == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Linux .deb (${{ matrix.arch }})
+        env:
+          WORKDADDY_BUILD_PROFILE: workbuddy-cn
+          WORKDADDY_BUILD_ARCH: ${{ matrix.arch }}
+          WORKDADDY_BUILD_VERSION: ${{ needs.resolve-meta.outputs.version }}
+        run: bash scripts/build-linux-deb.sh
+      - name: Attach Linux .deb to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve-meta.outputs.tag }}
+          files: release/linux/*.deb
+
+  build-windows:
+    needs: resolve-meta
+    if: needs.resolve-meta.outputs.build_windows == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Build Windows Setup.exe and Portable.zip
+        shell: pwsh
+        run: |
+          $bash = 'C:\Program Files\Git\bin\bash.exe'
+          $ver = '${{ needs.resolve-meta.outputs.version }}'
+          $env:WORKDADDY_BUILD_PROFILE = 'workbuddy-cn'
+          $env:WORKDADDY_BUILD_VERSION = $ver
+          & $bash -lc "bash scripts/build-win-zip.sh"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          powershell -ExecutionPolicy Bypass -File scripts/build-win-installer.ps1 `
+            -Profile workbuddy-cn -Version $ver -IsccPath $iscc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Attach Windows installers to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve-meta.outputs.tag }}
+          files: |
+            release/windows/WorkDaddy-Setup-*.exe
+            release/windows/WorkDaddy-Portable-*.zip

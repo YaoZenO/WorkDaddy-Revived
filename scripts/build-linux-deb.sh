@@ -113,6 +113,9 @@ cp -R scripts/builtin "$COMMON_SCRIPTS/builtin"
 cp -R scripts/builtin-overrides "$COMMON_SCRIPTS/builtin-overrides"
 cp scripts/assets/workdaddy-logo.svg scripts/assets/workdaddy-app-icon-source.svg \
   scripts/assets/workbuddy-buddy-mark.svg "$COMMON_SCRIPTS/assets/"
+if [ -d scripts/assets/avatars ]; then
+  cp -R scripts/assets/avatars "$COMMON_SCRIPTS/assets/avatars"
+fi
 cp scripts/assets/workdaddy-icon-foreground.png \
   "$COMMON/usr/share/icons/hicolor/1024x1024/apps/workdaddy.png"
 chmod 755 "$COMMON_SCRIPTS/"*-linux.sh
@@ -155,7 +158,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: $DEB_ARCH
-Maintainer: WorkDaddy <babygoton@users.noreply.github.com>
+Maintainer: WorkDaddy-Revived <YaoZenO@users.noreply.github.com>
 Depends: libc6 (>= 2.28), libstdc++6, bash, curl, ca-certificates, procps, util-linux, xdg-utils, zenity
 Description: $display_name desktop enhancement for WorkBuddy
  Local CDP integration for the separately installed $display_name client.
