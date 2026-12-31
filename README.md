@@ -69,11 +69,11 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 
 | 模块 | 主要功能 |
 |---|---|
-| **多账号管理** | 自动备份已登录账号凭证、多账号列表展示、一键无感切号与主账号管理 |
+| **多账号管理** | 自动备份已登录账号凭证、多账号列表展示（含独立账号头像）、一键无感切号与主账号管理 |
 | **会话同步与迁移** | 跨账号会话同步、置顶状态同步、会话分支（Fork）与本地备份恢复 |
 | **额度与统计** | 账号积分与 Token 用量统计、分段消耗记录、**免费模型额度限制置顶提示（含恢复时间与付费继续使用倍率如 `0.03x`）** |
-| **自动化任务** | 每日签到、保持活跃、弹窗清理等内置自动化脚本与任务编排 |
-| **主题与外观** | 跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃外观切换、头像与悬浮机器人样式、自动贴边及毛玻璃壁纸设置 |
+| **自动化任务** | 每日签到、保持活跃、弹窗清理等内置自动化脚本、任务编排与公开任务发现（示例仓库：`YaoZenO/workdaddy-official-plugin`） |
+| **主题与外观** | 跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃外观切换、**分账号自定义头像 / 账号原头像读取 / 9 款内置 AI 头像**、悬浮机器人样式、自动贴边及毛玻璃壁纸设置 |
 | **模型与增强** | 第三方模型配置管理、角色设定（Persona）、防休眠模式与快捷工具 |
 
 ---
@@ -102,12 +102,15 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 
 ### 方式三：覆盖已有 WorkDaddy 1.2.22
 
-若你本机已安装原版 `WorkDaddy 1.2.22`，只需完全退出程序后，将本仓库的以下 4 个文件复制到安装目录的 `scripts/` 下覆盖同名文件即可：
+若你本机已安装原版 `WorkDaddy 1.2.22`，只需完全退出程序后，将本仓库的以下文件与目录复制到安装目录的 `scripts/` 下覆盖即可：
 
 - `scripts/workbuddy-versioned-patch.js`
 - `scripts/win-launcher.js`
+- `scripts/lib.js`
+- `scripts/avatar-store.js`
 - `scripts/daemon.js`
 - `scripts/inject.js`
+- `scripts/assets/avatars/`（内置 9 款 AI 预设头像与清单）
 
 ---
 
@@ -128,6 +131,7 @@ Windows 默认数据目录为 `%APPDATA%\WorkDaddy`，主要包含：
 | 文件 / 目录 | 说明 |
 |---|---|
 | `accounts/` | 本地加密/备份的账号凭据文件（**个人隐私，请勿分享给他人**） |
+| `avatar-cache/` | 各账号原头像 96×96 本地缩略图缓存（避免远端预签名链接过期后裂图） |
 | `cdp-patch-backups/` | 兼容适配前自动留存的 WorkBuddy 原始 `app.asar` 与 `WorkBuddy-app.exe` 备份 |
 | `native-launcher.log` / `launcher.log` | 启动器与端口探测日志 |
 | `daemon.log` | 后台守护进程、CDP 连接与组件注入日志 |
@@ -166,10 +170,11 @@ WorkDaddy-Revived/
 └── scripts/
     ├── daemon.js                            # 后台守护进程（CDP 连接、账号同步、本地 API）
     ├── inject.js                            # WorkBuddy 渲染层面板注入脚本
+    ├── avatar-store.js                      # 预设头像热加载、SSRF 防护抓取与本地缩略图缓存
     ├── win-launcher.js                      # Windows 启动入口与进程生命周期管理
     ├── workbuddy-versioned-patch.js         # WorkBuddy 版本化目录与 CDP 兼容模块
     ├── watchdog.js                          # 守护进程看门狗
-    ├── assets/                              # 应用图标与资源
+    ├── assets/                              # 应用图标、内置 9 款 AI 预设头像与资源
     ├── builtin/                             # 内置主题、壁纸与自动化模板
     ├── win/workdaddy.iss                    # Inno Setup 安装包脚本
     ├── windows-native/main.go               # Windows 原生启动器 Go 源码
