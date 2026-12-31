@@ -4,6 +4,23 @@
 
 ---
 
+## [v1.2.26] - 2027-01-01
+
+### 功能新增与界面优化
+- **支持每个账号独立自定义头像**：
+  - 升级 `scripts/inject.js` 中的 `createAvatarLibrary` 为按账号 `uid` 独立绑定的 v2 存储模型（保留共享自定义上传库并兼容旧数据自动迁移），上传或选择头像时仅绑定至当前目标账号，不再覆盖其他账号。
+  - 在「主题 → 头像」卡片右上角新增目标账号下拉选择器（支持切换任意已备份账号单独配置头像，直接进入主题页时自动拉取账号列表）。
+  - 在账号切换列表的每张账号卡片（`.wbs-card`）左侧展示该账号对应的圆形头像（`.wbs-ava`），并与隐私脱敏开关联动。
+- **支持读取并恢复账号原本头像**：
+  - 在 `scripts/lib.js` 与 `scripts/daemon.js` 中补齐账号 `avatarUrl` 提取与接口透出；新增独立模块 `scripts/avatar-store.js` 提供 SSRF 防护的远端头像抓取与本地 96×96 缩略图原子缓存，避免 COS 预签名链接过期后预览裂图。
+  - 新增「账号原头像」（`account-original`）选项，选中后恢复 WorkBuddy 左下角原生头像渲染。
+- **新增 9 款内置 AI 预设头像**：
+  - 内置 `MiniMax`、`Qwen`、`智谱 GLM`、`Gemini`、`OpenAI`、`DeepSeek`、`Claude`、`Kimi`、`Grok` 共 9 款 128×128 PNG 预设头像（位于 `scripts/assets/avatars/`），由 `GET /api/avatar-presets` 按修改时间热加载提供。
+- **更新公开自动化任务引导仓库**：
+  - 将「发现更多自动化任务 → 我也要出现在这里」弹窗中的示例仓库地址切换为 `YaoZenO/workdaddy-official-plugin`。
+
+---
+
 ## [v1.2.25] - 2027-01-01
 
 ### 功能新增与界面优化

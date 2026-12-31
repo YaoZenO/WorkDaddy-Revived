@@ -190,7 +190,7 @@ WorkDaddy-Revived/
    ```
 3. 使用 Inno Setup 6 编译安装包与便携包：
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1 -Profile workbuddy-cn -Version 1.2.25
+   powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1 -Profile workbuddy-cn -Version 1.2.26
    ```
 
 ---
