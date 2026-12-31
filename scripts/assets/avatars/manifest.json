@@ -1,0 +1,56 @@
+[
+  {
+    "id": "ai-sky-bot",
+    "label": "MiniMax",
+    "file": "ai-sky-bot.png",
+    "group": "ai-series"
+  },
+  {
+    "id": "ai-qwen",
+    "label": "Qwen",
+    "file": "ai-qwen.png",
+    "group": "ai-series"
+  },
+  {
+    "id": "ai-zhipu",
+    "label": "智谱 GLM",
+    "file": "ai-zhipu.png",
+    "group": "ai-series"
+  },
+  {
+    "id": "ai-gemini",
+    "label": "Gemini",
+    "file": "ai-gemini.png",
+    "group": "ai-series"
+  },
+  {
+    "id": "ai-openai",
+    "label": "OpenAI",
+    "file": "ai-openai.png",
+    "group": "ai-series"
+  },
+  {
+    "id": "ai-deepseek",
+    "label": "DeepSeek",
+    "file": "ai-deepseek.png",
+    "group": "ai-series"
+  },
+  {
+    "id": "ai-claude",
+    "label": "Claude",
+    "file": "ai-claude.png",
+    "group": "ai-series"
+  },
+  {
+    "id": "ai-kimi",
+    "label": "Kimi",
+    "file": "ai-kimi.png",
+    "group": "ai-series"
+  },
+  {
+    "id": "ai-grok",
+    "label": "Grok",
+    "file": "ai-grok.png",
+    "group": "ai-series"
+  }
+]

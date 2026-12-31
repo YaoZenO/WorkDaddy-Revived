@@ -1093,6 +1093,184 @@ function findLatestManualAutomationRun(tasks, runs) {
   })[0] || null;
 }
 
+var CORE_AVATAR_IDS = { 'account-original': true, 'default': true, 'workbuddy': true, 'workdaddy': true };
+
+function createAvatarLibrary(storage, options) {
+  var key = 'wbsAvatarLibrary';
+  var presetIds = Object.create(null);
+  var presetsRegistered = false;
+  var initialPresets = options && Array.isArray(options.presetIds) ? options.presetIds : null;
+  if (initialPresets) {
+    presetsRegistered = true;
+    for (var p = 0; p < initialPresets.length; p++) {
+      if (typeof initialPresets[p] === 'string' && /^[a-z0-9][a-z0-9_-]{1,48}$/.test(initialPresets[p])) {
+        presetIds[initialPresets[p]] = true;
+      }
+    }
+  }
+  var state = { version: 2, defaultSelected: 'workbuddy', byAccount: Object.create(null), items: [] };
+  function validImage(src) {
+    return typeof src === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(src);
+  }
+  function validUid(uid) {
+    return typeof uid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(uid);
+  }
+  function validPersistedId(id, itemIdSet) {
+    if (typeof id !== 'string' || !id) return false;
+    if (CORE_AVATAR_IDS[id]) return true;
+    if (/^custom-[a-z0-9-]+$/.test(id)) return itemIdSet.has(id);
+    if (!/^[a-z0-9][a-z0-9_-]{1,48}$/.test(id)) return false;
+    return presetsRegistered ? !!presetIds[id] : true;
+  }
+  function validSelectableId(id) {
+    if (typeof id !== 'string' || !id) return false;
+    if (CORE_AVATAR_IDS[id]) return true;
+    if (presetIds[id]) return true;
+    return state.items.some(function (item) { return item.id === id; });
+  }
+  try {
+    var saved = JSON.parse(storage.getItem(key) || 'null');
+    if (saved && typeof saved === 'object' && Array.isArray(saved.items)) {
+      var ids = new Set();
+      state.items = saved.items.filter(function (item) {
+        if (!item || typeof item.id !== 'string' || !/^custom-[a-z0-9-]+$/.test(item.id) || ids.has(item.id) || !validImage(item.src)) return false;
+        ids.add(item.id);
+        return true;
+      }).map(function (item) { return { id: item.id, src: item.src }; });
+      if (saved.version === 2) {
+        if (validPersistedId(saved.defaultSelected, ids)) state.defaultSelected = saved.defaultSelected;
+        if (saved.byAccount && typeof saved.byAccount === 'object' && !Array.isArray(saved.byAccount)) {
+          var acctKeys = Object.keys(saved.byAccount);
+          for (var ak = 0; ak < acctKeys.length; ak++) {
+            var uidKey = acctKeys[ak];
+            var bound = saved.byAccount[uidKey];
+            if (validUid(uidKey) && validPersistedId(bound, ids)) {
+              state.byAccount[uidKey] = bound;
+            }
+          }
+        }
+      } else {
+        // v1 -> v2 migration: preserve previous global selection as defaultSelected
+        if (validPersistedId(saved.selected, ids)) state.defaultSelected = saved.selected;
+      }
+    } else {
+      var legacy = storage.getItem('wbsAvatar');
+      if (validImage(legacy)) {
+        state.items = [{ id: 'custom-legacy', src: legacy }];
+        state.defaultSelected = 'custom-legacy';
+      } else if (legacy === 'workdaddy') {
+        state.defaultSelected = 'workdaddy';
+      }
+    }
+  } catch (_) {}
+
+  function cloneByAccount(map) {
+    var out = {};
+    var keys = Object.keys(map || {});
+    for (var i = 0; i < keys.length; i++) out[keys[i]] = map[keys[i]];
+    return out;
+  }
+  function snapshot() {
+    return {
+      version: 2,
+      defaultSelected: state.defaultSelected,
+      selected: state.defaultSelected,
+      byAccount: cloneByAccount(state.byAccount),
+      items: state.items.map(function (item) { return { id: item.id, src: item.src }; }),
+    };
+  }
+  function commit(next) {
+    var payload = {
+      version: 2,
+      defaultSelected: next.defaultSelected,
+      byAccount: cloneByAccount(next.byAccount),
+      items: next.items.map(function (item) { return { id: item.id, src: item.src }; }),
+    };
+    storage.setItem(key, JSON.stringify(payload));
+    state = payload;
+    try { storage.removeItem('wbsAvatar'); } catch (_) {}
+  }
+  function getForAccount(uid) {
+    var u = typeof uid === 'string' ? uid.trim() : '';
+    if (u && Object.prototype.hasOwnProperty.call(state.byAccount, u)) return state.byAccount[u];
+    return state.defaultSelected;
+  }
+  return {
+    snapshot: snapshot,
+    getForAccount: getForAccount,
+    registerPresets: function (ids) {
+      presetIds = Object.create(null);
+      presetsRegistered = true;
+      var list = Array.isArray(ids) ? ids : [];
+      for (var i = 0; i < list.length; i++) {
+        if (typeof list[i] === 'string' && /^[a-z0-9][a-z0-9_-]{1,48}$/.test(list[i])) {
+          presetIds[list[i]] = true;
+        }
+      }
+    },
+    select: function (uidOrId, maybeId) {
+      var uid = arguments.length >= 2 ? (typeof uidOrId === 'string' ? uidOrId.trim() : '') : '';
+      var id = arguments.length >= 2 ? maybeId : uidOrId;
+      if (!validSelectableId(id)) return;
+      var next = snapshot();
+      if (uid && validUid(uid)) next.byAccount[uid] = id;
+      else next.defaultSelected = id;
+      commit(next);
+    },
+    add: function (uidOrSrc, maybeSrc) {
+      var uid = arguments.length >= 2 ? (typeof uidOrSrc === 'string' ? uidOrSrc.trim() : '') : '';
+      var src = arguments.length >= 2 ? maybeSrc : uidOrSrc;
+      if (!validImage(src)) throw new Error('无效的头像图片');
+      var next = snapshot(), id;
+      do { id = 'custom-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+      while (next.items.some(function (item) { return item.id === id; }));
+      next.items.push({ id: id, src: src });
+      if (uid && validUid(uid)) next.byAccount[uid] = id;
+      else next.defaultSelected = id;
+      commit(next);
+      return id;
+    },
+    remove: function (id) {
+      if (!state.items.some(function (item) { return item.id === id; })) return;
+      var next = snapshot();
+      next.items = next.items.filter(function (item) { return item.id !== id; });
+      if (next.defaultSelected === id) next.defaultSelected = 'workbuddy';
+      var keys = Object.keys(next.byAccount);
+      for (var i = 0; i < keys.length; i++) {
+        if (next.byAccount[keys[i]] === id) delete next.byAccount[keys[i]];
+      }
+      commit(next);
+    },
+  };
+}
+
+function resolveAvatarChoice(saved, officialOrCtx, brand, defaultAvatar) {
+  var ctx = officialOrCtx && typeof officialOrCtx === 'object'
+    ? officialOrCtx
+    : { official: officialOrCtx, brand: brand, defaultAvatar: defaultAvatar };
+  if (saved === 'account-original') {
+    var orig = typeof ctx.originalAvatar === 'string' && ctx.originalAvatar ? ctx.originalAvatar : null;
+    return { preset: 'account-original', src: orig, restoreNative: true };
+  }
+  if (saved === 'default') return { preset: 'default', src: ctx.defaultAvatar || null, restoreNative: false };
+  if (saved === 'workdaddy') return { preset: 'workdaddy', src: ctx.brand || null, restoreNative: false };
+  if (saved === 'workbuddy') return { preset: 'workbuddy', src: ctx.official || null, restoreNative: false };
+  if (typeof saved === 'string' && /^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(saved)) {
+    return { preset: 'custom', src: saved, restoreNative: false };
+  }
+  if (typeof saved === 'string' && Array.isArray(ctx.items)) {
+    for (var i = 0; i < ctx.items.length; i++) {
+      if (ctx.items[i] && ctx.items[i].id === saved && ctx.items[i].src) {
+        return { preset: 'custom', src: ctx.items[i].src, restoreNative: false };
+      }
+    }
+  }
+  if (typeof saved === 'string' && ctx.presetsById && ctx.presetsById[saved] && ctx.presetsById[saved].src) {
+    return { preset: saved, src: ctx.presetsById[saved].src, restoreNative: false };
+  }
+  return { preset: 'workbuddy', src: ctx.official || null, restoreNative: false };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     collectConversationUsage: collectConversationUsage,
@@ -1132,6 +1310,8 @@ if (typeof module !== 'undefined' && module.exports) {
     createSessionDirtyTracker: createSessionDirtyTracker,
     createSessionMonitorRegistry: createSessionMonitorRegistry,
     findLatestManualAutomationRun: findLatestManualAutomationRun,
+    createAvatarLibrary: createAvatarLibrary,
+    resolveAvatarChoice: resolveAvatarChoice,
   };
 }
 // CodeBuddy can replace the bootstrap body after load. Observe only direct
@@ -2554,58 +2734,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function creditOpacity(days) {
     if (days === null || days === undefined || !isFinite(Number(days))) return 1;
     return 0.05 + 0.95 * Math.max(0, Math.min(29, Number(days) - 1)) / 29;
-  }
-
-  function createAvatarLibrary(storage) {
-    var key = 'wbsAvatarLibrary', state = { selected: 'workbuddy', items: [] };
-    function validImage(src) { return typeof src === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(src); }
-    try {
-      var saved = JSON.parse(storage.getItem(key) || 'null');
-      if (saved && Array.isArray(saved.items)) {
-        var ids = new Set();
-        state.items = saved.items.filter(function (item) {
-          if (!item || typeof item.id !== 'string' || !/^custom-[a-z0-9-]+$/.test(item.id) || ids.has(item.id) || !validImage(item.src)) return false;
-          ids.add(item.id); return true;
-        }).map(function (item) { return { id: item.id, src: item.src }; });
-        if (saved.selected === 'default' || saved.selected === 'workbuddy' || saved.selected === 'workdaddy' || ids.has(saved.selected)) state.selected = saved.selected;
-      } else {
-        var legacy = storage.getItem('wbsAvatar');
-        if (validImage(legacy)) { state.items = [{ id: 'custom-legacy', src: legacy }]; state.selected = 'custom-legacy'; }
-        else if (legacy === 'workdaddy') state.selected = 'workdaddy';
-      }
-    } catch (_) {}
-    function snapshot() { return { selected: state.selected, items: state.items.map(function (item) { return { id: item.id, src: item.src }; }) }; }
-    function commit(next) {
-      storage.setItem(key, JSON.stringify(next));
-      state = next;
-      try { storage.removeItem('wbsAvatar'); } catch (_) {}
-    }
-    return {
-      snapshot: snapshot,
-      select: function (id) {
-        if (id !== 'default' && id !== 'workbuddy' && id !== 'workdaddy' && !state.items.some(function (item) { return item.id === id; })) return;
-        var next = snapshot(); next.selected = id; commit(next);
-      },
-      add: function (src) {
-        if (!validImage(src)) throw new Error('无效的头像图片');
-        var next = snapshot(), id;
-        do { id = 'custom-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
-        while (next.items.some(function (item) { return item.id === id; }));
-        next.items.push({ id: id, src: src }); next.selected = id; commit(next); return id;
-      },
-      remove: function (id) {
-        if (!state.items.some(function (item) { return item.id === id; })) return;
-        var next = snapshot(); next.items = next.items.filter(function (item) { return item.id !== id; });
-        next.selected = 'workdaddy'; commit(next);
-      },
-    };
-  }
-
-  function resolveAvatarChoice(saved, official, brand, defaultAvatar) {
-    if (saved === 'default') return { preset: 'default', src: defaultAvatar };
-    if (saved === 'workdaddy') return { preset: 'workdaddy', src: brand };
-    if (typeof saved === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(saved)) return { preset: 'custom', src: saved };
-    return { preset: 'workbuddy', src: official };
   }
 
   function checkinHtml(a) {
@@ -8880,6 +9008,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (name === 'theme') {
         if (themePane && !themePane.dataset.built) buildThemePane();
         syncWallpaperCardVisibility(currentThemeId);
+        if (typeof syncAvatarAccountSelector === 'function') syncAvatarAccountSelector();
+        if (typeof applyAvatar === 'function') applyAvatar();
+        if (!(state.accounts && state.accounts.length)) {
+          api('/api/accounts').then(function (data) {
+            if (!alive || !data || !Array.isArray(data.accounts)) return;
+            if (data.current) state.current = data.current;
+            state.accounts = mergeAccountSnapshot(state.accounts, data.accounts);
+            if (typeof syncAvatarAccountSelector === 'function') syncAvatarAccountSelector();
+            if (typeof applyAvatar === 'function') applyAvatar();
+          }).catch(function () {});
+        }
       }
       if (name === 'sessions' && sessionsPane) {
         if (!sessionsPane.dataset.built) buildSessionsPane();
@@ -11146,12 +11285,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       themePane.dataset.built = '1';
       var codeBuddyTheme = CAPS.nativeComposer;
       themePane.innerHTML =
-        (codeBuddyTheme ? '' : '<div class="wbs-pcard wbs-avatar-card">' +
-        '<div class="wbs-pcard-title">头像</div>' +
+        (codeBuddyTheme ? '' : '<div class="wbs-pcard wbs-avatar-card" id="wbs-avatar-card">' +
+        '<div class="wbs-avatar-head"><div class="wbs-pcard-title">头像</div>' +
+        '<select class="wbs-avatar-acct-select" id="wbs-avatar-account-select" aria-label="选择要配置头像的账号" hidden></select></div>' +
         '<div class="wbs-avatar-row">' +
+        '<label class="wbs-avatar-option wbs-avatar-original-option" title="账号原头像"><input type="radio" name="wbs-avatar-preset" value="account-original"><img class="is-fullbleed" data-avatar-image="account-original" alt="账号原头像" hidden><span class="wbs-avatar-default-mark" data-avatar-fallback="account-original">原</span></label>' +
         '<label class="wbs-avatar-option wbs-avatar-default-option" title="默认头像"><input type="radio" name="wbs-avatar-preset" value="default"><img class="wb-avatar__img" data-avatar-image="default" alt="默认头像"></label>' +
         '<label class="wbs-avatar-option" title="WorkBuddy"><input type="radio" name="wbs-avatar-preset" value="workbuddy"><img class="wb-avatar__img" data-avatar-image="workbuddy" alt="WorkBuddy"></label>' +
         '<label class="wbs-avatar-option" title="WorkDaddy"><input type="radio" name="wbs-avatar-preset" value="workdaddy"><img data-avatar-image="workdaddy" alt="WorkDaddy"></label>' +
+        '<div class="wbs-avatar-preset-list" id="wbs-avatar-preset-list"></div>' +
         '<div class="wbs-avatar-custom-list" id="wbs-avatar-custom-list"></div>' +
         '<button class="wbs-avatar-add" id="wbs-avatar-upload" type="button" title="添加头像" aria-label="添加头像"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' +
         '<input type="file" id="wbs-avatar-file" accept="image/png,image/jpeg,image/webp" style="display:none">' +
@@ -12073,7 +12215,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var removeAvatar = t.closest ? t.closest('[data-avatar-delete]') : null;
         if (removeAvatar) {
           e.preventDefault();
-          try { avatarLibrary.remove(removeAvatar.getAttribute('data-avatar-delete')); applyAvatar(); }
+          try {
+            avatarLibrary.remove(removeAvatar.getAttribute('data-avatar-delete'));
+            applyAvatar();
+            updateAccountCardAvatars();
+          }
           catch (_) { toast('头像保存失败，请清理存储空间后重试', true, root); }
           return;
         }
@@ -12086,10 +12232,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           selectTheme(t.value);
           return;
         }
+        if (t && t.id === 'wbs-avatar-account-select') {
+          avatarTargetUid = String(t.value || '');
+          avatarTargetManuallyChosen = true;
+          applyAvatar();
+          var pickedAcct = findAccountByUid(avatarTargetUid);
+          if (pickedAcct) ensureAccountOriginalAvatar(pickedAcct);
+          return;
+        }
         if (t && t.name === 'wbs-avatar-preset') {
-          try { avatarLibrary.select(t.value); }
+          try { avatarLibrary.select(currentAvatarTargetUid(), t.value); }
           catch (_) { toast('头像保存失败，请清理存储空间后重试', true, root); }
           applyAvatar();
+          updateAccountCardAvatars();
           return;
         }
         if (t && t.id === 'wbs-theme-file') {
@@ -12108,26 +12263,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (t && t.id === 'wbs-avatar-file') {
           var f2 = t.files && t.files[0];
           if (!f2) return;
+          var targetUidAtUpload = currentAvatarTargetUid();
           var reader2 = new FileReader();
           reader2.onload = function () {
-            var imgEl = new Image();
-            imgEl.onload = function () {
+            resizeImageDataUrl(reader2.result, 96).then(function (dataUrl) {
+              if (!alive) return;
+              if (!dataUrl) { toast('头像图片读取失败', true, root); return; }
               try {
-                var size = Math.min(imgEl.width, imgEl.height);
-                var c = document.createElement('canvas');
-                c.width = 96; c.height = 96;
-                c.getContext('2d').drawImage(imgEl, (imgEl.width - size) / 2, (imgEl.height - size) / 2, size, size, 0, 0, 96, 96);
-                var dataUrl = c.toDataURL('image/webp', 0.85);
-                if (!alive) return;
-                avatarLibrary.add(dataUrl);
+                avatarLibrary.add(targetUidAtUpload, dataUrl);
                 applyAvatar();
+                updateAccountCardAvatars();
                 toast('头像已更新 ✓', false, root);
-              } catch (e) {
+              } catch (err) {
                 toast('头像保存失败，请清理存储空间后重试', true, root);
               }
-            };
-            imgEl.onerror = function () { if (alive) toast('头像图片读取失败', true, root); };
-            imgEl.src = reader2.result;
+            });
           };
           reader2.onerror = function () { if (alive) toast('头像图片读取失败', true, root); };
           reader2.readAsDataURL(f2);
@@ -13035,32 +13185,354 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (!alive) return;
       OFFICIAL_AVATAR = dataUrl;
       applyAvatar();
+      updateAccountCardAvatars();
     });
+
+    var WBS_ORIG_AVATAR_KEY = 'wbsAccountOriginalAvatars';
+    var WBS_ORIG_AVATAR_TTL = 7 * 24 * 3600 * 1000;
+    var avatarPresets = [];
+    var avatarPresetsById = Object.create(null);
+    var avatarTargetUid = '';
+    var avatarTargetManuallyChosen = false;
+    var avatarFetchInFlight = Object.create(null);
+    var avatarFetchFailed = Object.create(null);
+    var avatarFetchQueue = [];
+    var avatarFetchActive = 0;
+    var AVATAR_FETCH_CONCURRENCY = 2;
+    var avatarOriginalCache = (function () {
+      var map = Object.create(null);
+      try {
+        var raw = JSON.parse(localStorage.getItem(WBS_ORIG_AVATAR_KEY) || 'null');
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          var now = Date.now();
+          Object.keys(raw).forEach(function (uid) {
+            var entry = raw[uid];
+            if (entry && typeof entry.src === 'string' && /^data:image\/(webp|png|jpeg);base64,/.test(entry.src) &&
+                (!entry.updatedAt || now - Number(entry.updatedAt) < WBS_ORIG_AVATAR_TTL)) {
+              map[uid] = { src: entry.src, sourceUrl: String(entry.sourceUrl || ''), updatedAt: Number(entry.updatedAt) || now };
+            }
+          });
+        }
+      } catch (_) {}
+      return map;
+    })();
+
+    function saveOriginalAvatarCacheLocal() {
+      try { localStorage.setItem(WBS_ORIG_AVATAR_KEY, JSON.stringify(avatarOriginalCache)); } catch (_) {}
+    }
+
+    function resizeImageDataUrl(dataUrl, size) {
+      return new Promise(function (resolve) {
+        var imgEl = new Image();
+        imgEl.onload = function () {
+          try {
+            var side = Math.min(imgEl.width, imgEl.height);
+            var c = document.createElement('canvas');
+            c.width = size; c.height = size;
+            c.getContext('2d').drawImage(imgEl, (imgEl.width - side) / 2, (imgEl.height - side) / 2, side, side, 0, 0, size, size);
+            resolve(c.toDataURL('image/webp', 0.85));
+          } catch (_) { resolve(null); }
+        };
+        imgEl.onerror = function () { resolve(null); };
+        imgEl.src = dataUrl;
+      });
+    }
+
+    function activeAccountUid() {
+      return (state.current && state.current.uid) ? String(state.current.uid) : '';
+    }
+
+    function findAccountByUid(uid) {
+      var target = String(uid || '');
+      if (!target) return null;
+      for (var i = 0; i < state.accounts.length; i++) {
+        if (String(state.accounts[i].uid) === target) return state.accounts[i];
+      }
+      if (state.current && String(state.current.uid) === target) return state.current;
+      return null;
+    }
+
+    function currentAvatarTargetUid() {
+      if (avatarTargetUid && (avatarTargetUid === activeAccountUid() || findAccountByUid(avatarTargetUid))) {
+        return avatarTargetUid;
+      }
+      return activeAccountUid();
+    }
+
+    function getAccountOriginalAvatar(accountOrUid) {
+      var uid = typeof accountOrUid === 'string' ? accountOrUid : (accountOrUid && accountOrUid.uid ? String(accountOrUid.uid) : '');
+      if (!uid) return '';
+      if (accountOrUid && typeof accountOrUid === 'object' && typeof accountOrUid.cachedAvatar === 'string' && accountOrUid.cachedAvatar) {
+        return accountOrUid.cachedAvatar;
+      }
+      var found = findAccountByUid(uid);
+      if (found && typeof found.cachedAvatar === 'string' && found.cachedAvatar) return found.cachedAvatar;
+      var cached = avatarOriginalCache[uid];
+      return cached && cached.src ? cached.src : '';
+    }
+
+    function recordCachedOriginalAvatar(uid, src, sourceUrl) {
+      if (!uid || !src) return;
+      avatarOriginalCache[uid] = { src: src, sourceUrl: String(sourceUrl || ''), updatedAt: Date.now() };
+      saveOriginalAvatarCacheLocal();
+      var found = findAccountByUid(uid);
+      if (found) found.cachedAvatar = src;
+      if (state.current && String(state.current.uid) === uid) state.current.cachedAvatar = src;
+    }
+
+    function drainAvatarFetchQueue() {
+      while (alive && avatarFetchActive < AVATAR_FETCH_CONCURRENCY && avatarFetchQueue.length) {
+        var task = avatarFetchQueue.shift();
+        if (!task) continue;
+        avatarFetchActive++;
+        (function (job) {
+          api('/api/accounts/avatar-fetch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid: job.uid, avatarUrl: job.url }),
+          }).then(function (res) {
+            if (!alive || !res || !res.dataUrl) {
+              avatarFetchFailed[job.uid] = job.url;
+              return;
+            }
+            return resizeImageDataUrl(res.dataUrl, 96).then(function (thumb) {
+              if (!alive || !thumb) { avatarFetchFailed[job.uid] = job.url; return; }
+              recordCachedOriginalAvatar(job.uid, thumb, job.url);
+              api('/api/accounts/avatar-cache', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ uid: job.uid, dataUrl: thumb, sourceUrl: job.url }),
+              }).catch(function () {});
+              applyAvatar();
+              updateAccountCardAvatars();
+            });
+          }).catch(function () {
+            avatarFetchFailed[job.uid] = job.url;
+          }).finally(function () {
+            delete avatarFetchInFlight[job.uid];
+            avatarFetchActive = Math.max(0, avatarFetchActive - 1);
+            drainAvatarFetchQueue();
+          });
+        })(task);
+      }
+    }
+
+    function ensureAccountOriginalAvatar(account, forceRefresh) {
+      if (!account || !account.uid) return;
+      var uid = String(account.uid);
+      var url = typeof account.avatarUrl === 'string' ? account.avatarUrl.trim() : '';
+      if (!url) return;
+      var existing = getAccountOriginalAvatar(account);
+      var entry = avatarOriginalCache[uid];
+      if (existing && (!forceRefresh || (entry && entry.sourceUrl === url))) return;
+      if (avatarFetchInFlight[uid] || avatarFetchFailed[uid] === url) return;
+      avatarFetchInFlight[uid] = true;
+      avatarFetchQueue.push({ uid: uid, url: url });
+      drainAvatarFetchQueue();
+    }
+
+    function refreshCurrentAccountProfileAvatar() {
+      var uid = activeAccountUid();
+      if (!uid) return;
+      try {
+        var acctApi = window.wb && window.wb.account;
+        if (!acctApi || typeof acctApi.profile !== 'function') return;
+        Promise.resolve(acctApi.profile()).then(function (profile) {
+          if (!alive || !profile || typeof profile.avatarUrl !== 'string') return;
+          var freshUrl = profile.avatarUrl.trim();
+          if (!freshUrl) return;
+          if (state.current && String(state.current.uid) === uid) state.current.avatarUrl = freshUrl;
+          var found = findAccountByUid(uid);
+          if (found) found.avatarUrl = freshUrl;
+          ensureAccountOriginalAvatar({ uid: uid, avatarUrl: freshUrl, cachedAvatar: getAccountOriginalAvatar(uid) }, true);
+        }).catch(function () {});
+      } catch (_) {}
+    }
+
+    function syncAvatarAccountSelector() {
+      var sel = root.querySelector('#wbs-avatar-account-select');
+      var activeUid = activeAccountUid();
+      if (!avatarTargetManuallyChosen || (avatarTargetUid && !findAccountByUid(avatarTargetUid))) {
+        avatarTargetUid = activeUid;
+      }
+      if (!sel) return;
+      var accounts = state.accounts && state.accounts.length ? state.accounts : (state.current ? [state.current] : []);
+      if (!accounts.length) {
+        sel.hidden = true;
+        return;
+      }
+      sel.hidden = false;
+      var currentTarget = currentAvatarTargetUid();
+      var html = accounts.map(function (a) {
+        var isCur = activeUid && String(a.uid) === activeUid;
+        var label = accountDisplayName(a, state.mask) + (isCur ? '（当前）' : '');
+        return '<option value="' + escAttr(a.uid) + '"' + (String(a.uid) === currentTarget ? ' selected' : '') + '>' + esc(label) + '</option>';
+      }).join('');
+      if (sel.innerHTML !== html) sel.innerHTML = html;
+      if (currentTarget && sel.value !== currentTarget) sel.value = currentTarget;
+    }
+
+    function resolveAccountAvatar(account) {
+      if (!avatarLibrary) return { preset: 'workbuddy', src: OFFICIAL_AVATAR, restoreNative: false };
+      var uid = account && account.uid ? String(account.uid) : '';
+      var saved = avatarLibrary.snapshot();
+      var selectedId = avatarLibrary.getForAccount(uid);
+      return resolveAvatarChoice(selectedId, {
+        official: OFFICIAL_AVATAR,
+        brand: WBS_AVATAR_LOGO,
+        defaultAvatar: DEFAULT_AVATAR,
+        presetsById: avatarPresetsById,
+        items: saved.items,
+        originalAvatar: getAccountOriginalAvatar(account),
+      });
+    }
+
+    function renderAccountAvatarInner(account) {
+      var choice = resolveAccountAvatar(account);
+      var fallbackText = initial(accountDisplayName(account, state.mask));
+      if (choice && choice.src) {
+        return '<img class="wbs-ava-img" src="' + escAttr(choice.src) + '" alt="" data-ava-fallback="' + escAttr(fallbackText) + '">';
+      }
+      return esc(fallbackText);
+    }
+
+    function bindAvatarImgFallback(container) {
+      if (!container) return;
+      container.querySelectorAll('img.wbs-ava-img').forEach(function (img) {
+        if (img.dataset.wbsErrBound) return;
+        img.dataset.wbsErrBound = '1';
+        img.addEventListener('error', function () {
+          var parent = img.parentNode;
+          if (!parent) return;
+          parent.textContent = img.getAttribute('data-ava-fallback') || '?';
+        });
+      });
+    }
+
+    function updateAccountCardAvatars() {
+      var cards = accountsPane.querySelectorAll('.wbs-card');
+      for (var i = 0; i < cards.length; i++) {
+        var uid = cards[i].getAttribute('data-uid');
+        var ava = cards[i].querySelector('.wbs-ava');
+        if (!uid || !ava) continue;
+        var account = findAccountByUid(uid);
+        if (!account) continue;
+        var choice = resolveAccountAvatar(account);
+        var fallbackText = initial(accountDisplayName(account, state.mask));
+        if (choice && choice.src) {
+          var img = ava.querySelector('img.wbs-ava-img');
+          if (!img) {
+            ava.innerHTML = '<img class="wbs-ava-img" src="' + escAttr(choice.src) + '" alt="" data-ava-fallback="' + escAttr(fallbackText) + '">';
+            bindAvatarImgFallback(ava);
+          } else {
+            if (img.getAttribute('src') !== choice.src) img.setAttribute('src', choice.src);
+            img.setAttribute('data-ava-fallback', fallbackText);
+          }
+        } else {
+          if (ava.querySelector('img') || ava.textContent !== fallbackText) {
+            ava.textContent = fallbackText;
+          }
+        }
+      }
+    }
+
+    function loadAvatarPresets() {
+      api('/api/avatar-presets').then(function (data) {
+        if (!alive || !data || !Array.isArray(data.presets)) return;
+        avatarPresets = data.presets;
+        avatarPresetsById = Object.create(null);
+        var ids = [];
+        for (var i = 0; i < avatarPresets.length; i++) {
+          var item = avatarPresets[i];
+          if (item && item.id && item.src) {
+            avatarPresetsById[item.id] = item;
+            ids.push(item.id);
+          }
+        }
+        avatarLibrary.registerPresets(ids);
+        applyAvatar();
+        updateAccountCardAvatars();
+      }).catch(function () {});
+    }
+
+    function bootstrapActiveAccountForAvatar() {
+      api('/api/status').then(function (status) {
+        if (!alive || !status || !status.current) return;
+        if (!state.current) state.current = status.current;
+        if (status.current.cachedAvatar) {
+          recordCachedOriginalAvatar(String(status.current.uid), status.current.cachedAvatar, status.current.avatarUrl || '');
+        }
+        syncAvatarAccountSelector();
+        applyAvatar();
+        updateAccountCardAvatars();
+        ensureAccountOriginalAvatar(status.current);
+        refreshCurrentAccountProfileAvatar();
+      }).catch(function () {});
+    }
+
     function applyAvatar() {
       if (CAPS.nativeComposer || !avatarLibrary) return;
       var saved = avatarLibrary.snapshot();
+      var presetList = root.querySelector('#wbs-avatar-preset-list');
+      if (presetList) {
+        var presetSig = avatarPresets.map(function (item) { return item.id; }).join(',');
+        if (presetList.getAttribute('data-presets') !== presetSig) {
+          presetList.innerHTML = avatarPresets.map(function (item) {
+            var fullbleed = item.group === 'ai-series' ? ' is-fullbleed' : '';
+            return '<label class="wbs-avatar-option" title="' + escAttr(item.label || item.id) + '"><input type="radio" name="wbs-avatar-preset" value="' + escAttr(item.id) + '"><img class="' + fullbleed.trim() + '" data-avatar-image="' + escAttr(item.id) + '" src="' + escAttr(item.src) + '" alt="' + escAttr(item.label || item.id) + '"></label>';
+          }).join('');
+          presetList.setAttribute('data-presets', presetSig);
+        }
+      }
       var customList = root.querySelector('#wbs-avatar-custom-list');
       if (customList) {
         var signature = saved.items.map(function (item) { return item.id; }).join(',');
         if (customList.getAttribute('data-items') !== signature) {
           customList.innerHTML = saved.items.map(function (item) {
-            return '<div class="wbs-avatar-custom"><label class="wbs-avatar-option" title="自定义头像"><input type="radio" name="wbs-avatar-preset" value="' + escAttr(item.id) + '"><img data-avatar-image="' + escAttr(item.id) + '" src="' + escAttr(item.src) + '" alt="自定义头像"><span>自定义</span></label>' +
+            return '<div class="wbs-avatar-custom"><label class="wbs-avatar-option" title="自定义头像"><input type="radio" name="wbs-avatar-preset" value="' + escAttr(item.id) + '"><img class="is-fullbleed" data-avatar-image="' + escAttr(item.id) + '" src="' + escAttr(item.src) + '" alt="自定义头像"></label>' +
               '<button class="wbs-avatar-delete" type="button" data-avatar-delete="' + escAttr(item.id) + '" title="删除头像" aria-label="删除头像"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button></div>';
           }).join('');
           customList.setAttribute('data-items', signature);
         }
       }
-      var selected = saved.items.find(function (item) { return item.id === saved.selected; });
-      var choice = resolveAvatarChoice(selected ? selected.src : saved.selected, OFFICIAL_AVATAR, WBS_AVATAR_LOGO, DEFAULT_AVATAR);
-      var target = choice.src;
-      var wrap = document.querySelector('.user-menu-trigger-avatar');
+      var targetUid = currentAvatarTargetUid();
+      var pickerSelectedId = avatarLibrary.getForAccount(targetUid);
+      var targetAccount = findAccountByUid(targetUid);
+      var targetOrigSrc = getAccountOriginalAvatar(targetAccount || targetUid);
+      var origImg = root.querySelector('[data-avatar-image="account-original"]');
+      var origFallback = root.querySelector('[data-avatar-fallback="account-original"]');
+      if (origImg && origFallback) {
+        if (targetOrigSrc) {
+          if (origImg.getAttribute('src') !== targetOrigSrc) origImg.setAttribute('src', targetOrigSrc);
+          origImg.hidden = false;
+          origFallback.hidden = true;
+        } else {
+          origImg.hidden = true;
+          origFallback.hidden = false;
+          origFallback.textContent = targetAccount ? initial(accountDisplayName(targetAccount, state.mask)) : '原';
+        }
+      }
       root.querySelectorAll('input[name="wbs-avatar-preset"]').forEach(function (input) {
-        input.checked = input.value === saved.selected;
+        input.checked = input.value === pickerSelectedId;
         var image = input.parentNode.querySelector('img');
         var src = input.value === 'default' ? DEFAULT_AVATAR : input.value === 'workbuddy' ? OFFICIAL_AVATAR : input.value === 'workdaddy' ? WBS_AVATAR_LOGO : null;
         if (src && image && image.getAttribute('src') !== src) image.src = src;
       });
-      if (!target) {
+
+      var activeUid = activeAccountUid();
+      var activeAccount = findAccountByUid(activeUid);
+      var activeSelectedId = avatarLibrary.getForAccount(activeUid);
+      var choice = resolveAvatarChoice(activeSelectedId, {
+        official: OFFICIAL_AVATAR,
+        brand: WBS_AVATAR_LOGO,
+        defaultAvatar: DEFAULT_AVATAR,
+        presetsById: avatarPresetsById,
+        items: saved.items,
+        originalAvatar: getAccountOriginalAvatar(activeAccount || activeUid),
+      });
+      var target = choice.src;
+      var wrap = document.querySelector('.user-menu-trigger-avatar');
+      if (choice.restoreNative || !target) {
         restoreAvatarDom();
         return;
       }
@@ -13105,6 +13577,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 定时保持：WorkBuddy 渲染/切会话会重置头像 src，2s 检查一次（无条件运行，不依赖按钮）
     avatarTimer = setBuildInterval(applyAvatar, 2000);
     setBuildTimeout(applyAvatar, 800);
+    loadAvatarPresets();
+    bootstrapActiveAccountForAvatar();
 
     // ===== 视频壁纸（毛玻璃主题的背景层）=====
     // 图片壁纸是 base64 JSON，视频几十 MB 走不了 JSON，所以直接把 File 当请求体：
@@ -17365,6 +17839,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       state.current = data.current;
       state.accounts = mergeAccountSnapshot(previous, data.accounts || []);
       state.accountOrder = data.accountOrder || state.accountOrder || { mode: 'expiry' };
+      state.accounts.forEach(function (acct) {
+        if (acct && acct.cachedAvatar) recordCachedOriginalAvatar(String(acct.uid), acct.cachedAvatar, acct.avatarUrl || '');
+      });
+      if (state.current && state.current.cachedAvatar) {
+        recordCachedOriginalAvatar(String(state.current.uid), state.current.cachedAvatar, state.current.avatarUrl || '');
+      }
+      if (currentChanged) avatarTargetManuallyChosen = false;
+      syncAvatarAccountSelector();
+      applyAvatar();
+      refreshCurrentAccountProfileAvatar();
+      state.accounts.forEach(function (acct) { ensureAccountOriginalAvatar(acct); });
       // 页面重载后还没有积分缓存，或刚切换账号：等本轮积分齐备后校正一次顺序。
       if (currentChanged || (!previous.length && state.accounts.some(function (account) { return !Array.isArray(account.creditSegments); }))) {
         state.accountSortPending = true;
@@ -17377,6 +17862,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       var layoutKey = accountCardLayoutKey();
       if (list && state.accountLayoutKey === layoutKey) {
         if (!state.open) reorderAccountCards();
+        updateAccountCardAvatars();
         updateCheckinCells(state.accounts);
         updateDailyProgressCells();
         state.accounts.forEach(function (account) { updateCreditCell(account.uid, account.credits, account.creditSegments); });
@@ -17418,6 +17904,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var nameVal = accountDisplayName(a, state.mask);
         var idVal = accountDisplayId(a, state.mask);
         card.innerHTML =
+          '<div class="wbs-ava" data-ava-uid="' + escAttr(a.uid) + '">' + renderAccountAvatarInner(a) + '</div>' +
           '<div class="wbs-info">' +
           '<div class="wbs-row1"><div class="wbs-name-group"><button type="button" class="wbs-account-name" data-uid="' + escAttr(a.uid) + '" aria-label="查看或编辑账号备注" aria-haspopup="dialog" aria-controls="wbs-account-note-popover" aria-expanded="false"><span class="wbs-name">' + esc(nameVal) + '</span><span class="wbs-account-name-edit" aria-hidden="true">' + MODEL_EDIT_SVG + '</span></button>' + badge + dailyRingsHtml(a) + checkinBadge + modelRateLimitBadge + invalidAuthBadge + '</div>' + ops + '</div>' +
           '<div class="wbs-meta wbs-secondary-row">' +
@@ -17426,6 +17913,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           '</div>' +
           '<div class="wbs-credit-cell">' + creditBlockHtml(credits, a.creditSegments, a) + '</div>' +
           '</div>';
+        bindAvatarImgFallback(card);
         list.appendChild(card);
       });
       applyAccountMask();
@@ -17592,6 +18080,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           valEl.textContent = accountDisplayId(account, state.mask);
         }
       }
+      if (typeof updateAccountCardAvatars === 'function') updateAccountCardAvatars();
+      if (typeof syncAvatarAccountSelector === 'function') syncAvatarAccountSelector();
+      if (typeof applyAvatar === 'function') applyAvatar();
     }
 
     function toggleAccountMask() {
@@ -18566,11 +19057,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '.wbs-btn-close:hover{color:var(--wb-color-text-primary,#1f1f1f);background:var(--wb-bg-hover,#f5f5f5)}',
     '.wbs-body{overflow-y:auto;padding:10px 10px 6px;flex:1;min-height:0;height:calc(650px - 170px);max-height:none}',
     /* 账号卡片：头像 + 信息 + 右侧操作 */
-    '.wbs-card{display:block;position:relative;padding:10px 12px;border-radius:12px;margin-bottom:4px;transition:background .12s}',
+    '.wbs-card{display:flex;align-items:flex-start;gap:10px;position:relative;padding:10px 12px;border-radius:12px;margin-bottom:4px;transition:background .12s}',
     '.wbs-card:hover{background:var(--wb-bg-hover,#f7f8fa)}',
     '.wbs-card.cur{background:var(--wb-bg-hover,#f5f5f5)}',
-    '.wbs-ava{width:34px;height:34px;border-radius:50%;background:var(--wb-bg-tertiary,#f0f0f0);color:var(--wb-icon-secondary,#555);display:flex;align-items:center;justify-content:center;font-weight:600;flex-shrink:0;font-size:14px}',
-    '.wbs-info{min-width:0}',
+    '.wbs-ava{width:34px;height:34px;border-radius:50%;overflow:hidden;background:var(--wb-bg-tertiary,#f0f0f0);color:var(--wb-icon-secondary,#555);display:flex;align-items:center;justify-content:center;font-weight:600;flex-shrink:0;font-size:14px;margin-top:2px}',
+    '.wbs-ava-img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}',
+    '.wbs-info{flex:1;min-width:0}',
     '.wbs-row1{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px;min-height:26px}',
     '.wbs-name-group{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}.wbs-checkin-slot{display:inline-flex;align-items:center;flex-wrap:wrap;gap:5px}',
     '.wbs-name{font-size:14px;font-weight:600;color:var(--wb-color-text-primary,#1f1f1f)}',
@@ -19261,13 +19753,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '.wbs-video-remove{flex:0 0 auto;border:1px solid var(--wb-border-subtle,rgba(0,0,0,.12));background:transparent;color:var(--wb-color-text-muted,#666);font-size:11px;font-weight:600;padding:3px 9px;border-radius:7px;cursor:pointer;transition:color .15s,border-color .15s,background .15s}',
     '.wbs-video-remove:hover{color:#e24b4a;border-color:rgba(226,75,74,.45);background:rgba(226,75,74,.08)}',
     '.wbs-bg-preview{display:none;width:100%;max-height:140px;object-fit:cover;border-radius:10px;margin-top:8px;border:1px solid var(--wb-border-subtle,#eee)}',
-    '.wbs-avatar-option{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;font-size:10px;color:var(--wb-color-text-secondary)}.wbs-avatar-option input{position:absolute;opacity:0;width:1px;height:1px}.wbs-avatar-option img,.wbs-avatar-default-mark{box-sizing:border-box;width:42px;height:42px;padding:3px;object-fit:contain;border:1px solid var(--wb-border-subtle);border-radius:10px;background:var(--wb-bg-tertiary)}.wbs-avatar-option input:checked+img,.wbs-avatar-option input:checked+.wbs-avatar-default-mark{border-color:var(--wb-button-primary-bg);box-shadow:0 0 0 1px var(--wb-button-primary-bg)}.wbs-avatar-option input:focus-visible+img,.wbs-avatar-option input:focus-visible+.wbs-avatar-default-mark{outline:2px solid var(--wb-accent-blue);outline-offset:3px}.wbs-avatar-default-mark{display:flex;align-items:center;justify-content:center;color:var(--wb-icon-secondary);font-size:18px;font-weight:600;line-height:1}',
+    '.wbs-avatar-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}.wbs-avatar-head .wbs-pcard-title{margin-bottom:0}.wbs-avatar-acct-select{max-width:170px;height:24px;padding:0 6px;border:1px solid var(--wb-border-default);border-radius:6px;background:var(--wb-bg-secondary);color:var(--wb-color-text-primary);font:inherit;font-size:11px;cursor:pointer;outline:none}.wbs-avatar-acct-select:focus-visible{outline:2px solid var(--wb-accent-blue);outline-offset:1px}',
+    '.wbs-avatar-option{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;font-size:10px;color:var(--wb-color-text-secondary)}.wbs-avatar-option input{position:absolute;opacity:0;width:1px;height:1px}.wbs-avatar-option img,.wbs-avatar-default-mark{box-sizing:border-box;width:42px;height:42px;padding:3px;object-fit:contain;border:1px solid var(--wb-border-subtle);border-radius:10px;background:var(--wb-bg-tertiary)}.wbs-avatar-option img[hidden],.wbs-avatar-default-mark[hidden]{display:none!important}.wbs-avatar-option img.is-fullbleed{padding:0;object-fit:cover}.wbs-avatar-option input:checked+img,.wbs-avatar-option input:checked+.wbs-avatar-default-mark,.wbs-avatar-option input:checked+img+.wbs-avatar-default-mark{border-color:var(--wb-button-primary-bg);box-shadow:0 0 0 1px var(--wb-button-primary-bg)}.wbs-avatar-option input:focus-visible+img,.wbs-avatar-option input:focus-visible+.wbs-avatar-default-mark,.wbs-avatar-option input:focus-visible+img+.wbs-avatar-default-mark{outline:2px solid var(--wb-accent-blue);outline-offset:3px}.wbs-avatar-default-mark{display:flex;align-items:center;justify-content:center;color:var(--wb-icon-secondary);font-size:15px;font-weight:600;line-height:1}',
     /* 背景蒙版滑块（黑色半透明遮罩，0~100%） */
     '.wbs-mask-row{display:flex;align-items:center;gap:8px;margin-top:8px}',
     '.wbs-mask-row input[type=range]{flex:1;min-width:0;accent-color:#f2f2f4;height:4px;cursor:pointer}',
     '.wbs-mask-val{font-size:11px;color:var(--wb-icon-tertiary,#888);flex-shrink:0;min-width:28px;text-align:right;font-variant-numeric:tabular-nums}',
     /* 头像/增强行 */
-    '.wbs-avatar-row{display:flex;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:10px}.wbs-avatar-custom-list{display:contents}.wbs-avatar-custom{position:relative}.wbs-avatar-add{box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex:0 0 42px;width:42px;height:42px;padding:3px;border:1px dashed var(--wb-border-default);border-radius:10px;background:var(--wb-bg-tertiary);color:var(--wb-icon-secondary);cursor:pointer}.wbs-avatar-add:hover{background:var(--wb-bg-hover)}.wbs-avatar-add:focus-visible,.wbs-avatar-delete:focus-visible{outline:2px solid var(--wb-icon-secondary);outline-offset:2px}.wbs-avatar-delete{position:absolute;top:-6px;right:-6px;display:flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:1px solid var(--wb-border-default);border-radius:50%;background:var(--wb-bg-popover);color:var(--wb-color-text-primary);cursor:pointer;opacity:0;pointer-events:none}.wbs-avatar-custom:hover .wbs-avatar-delete,.wbs-avatar-custom:focus-within .wbs-avatar-delete{opacity:1;pointer-events:auto}',
+    '.wbs-avatar-row{display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:10px}.wbs-avatar-preset-list,.wbs-avatar-custom-list{display:contents}.wbs-avatar-custom{position:relative}.wbs-avatar-add{box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex:0 0 42px;width:42px;height:42px;padding:3px;border:1px dashed var(--wb-border-default);border-radius:10px;background:var(--wb-bg-tertiary);color:var(--wb-icon-secondary);cursor:pointer}.wbs-avatar-add:hover{background:var(--wb-bg-hover)}.wbs-avatar-add:focus-visible,.wbs-avatar-delete:focus-visible{outline:2px solid var(--wb-icon-secondary);outline-offset:2px}.wbs-avatar-delete{position:absolute;top:-6px;right:-6px;display:flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:1px solid var(--wb-border-default);border-radius:50%;background:var(--wb-bg-popover);color:var(--wb-color-text-primary);cursor:pointer;opacity:0;pointer-events:none}.wbs-avatar-custom:hover .wbs-avatar-delete,.wbs-avatar-custom:focus-within .wbs-avatar-delete{opacity:1;pointer-events:auto}',
     '.wbs-tab svg{flex-shrink:0}',
     '.wbs-enh-row{display:flex;gap:8px;margin-bottom:8px}',
     '.wbs-enh-tip{font-size:11px;color:var(--wb-icon-tertiary,#999);line-height:1.5;padding:4px 2px 0}',

@@ -198,6 +198,7 @@ const { writeSessionTransfer, readSessionTransfer, receiveSessionUpload, createS
 const { forkedTitle, planForkAtMessage } = require('./session-fork.js');
 const { pipeline: transferPipeline } = require('node:stream/promises');
 const { replaceFileWithRetry } = require('./atomic-file-write.js');
+const { createAvatarStore, fetchAvatarImage } = require('./avatar-store.js');
 const { parseUiPortState, profileUiPortCandidates } = require('./ui-port.js');
 const {
   CAPABILITIES: AUTOMATION_CAPABILITIES,
@@ -281,6 +282,12 @@ const codeBuddyNative = PROFILE.kind === 'codebuddy' ? createCodeBuddyNative({pr
 const accountCreditCache = createAccountCreditCache(DATA_DIR);
 const thirdPartyModels = createThirdPartyImport({ targetFile: workbuddyModelsFile(), dataDir: DATA_DIR });
 const primaryAccountStore = createPrimaryAccountStore(DATA_DIR, (uid) => fs.existsSync(accountBackupFile(uid)));
+const avatarStore = createAvatarStore({
+  assetsDir: path.join(__dirname, 'assets', 'avatars'),
+  cacheDir: path.join(DATA_DIR, 'avatar-cache'),
+  replaceFile: replaceFileWithRetry,
+  log: (msg) => log(msg),
+});
 // 版本号：改动 daemon/inject/theme-patches/builtin 资产后递增，launcher 检测到运行中版本不一致会强制用 app 内置代码重启
 // 0.6.6：品牌 HelloBuddy→WorkDaddy 期间版本号未递增，旧 HelloBuddy daemon 会被 launcher 误判为"同版本"而不重启，导致旧代码继续注入；递增后强制升级
 // 0.6.7：新增「关于」tab（/api/about + __WBS_VERSION__ 注入）；必须递增，否则旧 daemon 不重启、面板看不到关于页
@@ -8034,14 +8041,17 @@ function currentAccount() {
     if (!resolution.file || resolution.ambiguous) return null;
     const c = readAuthFile(resolution.file);
     const a = (c.raw && c.raw.auth) || {};
+    const uid = c.accountId || c.uid;
     return {
-      uid: c.accountId || c.uid,
+      uid,
       rawUid: c.uid,
       type: c.type,
       enterpriseId: c.enterpriseId,
       nickname: c.nickname,
       phone: c.phone,
       uin: c.uin,
+      avatarUrl: c.avatarUrl || '',
+      cachedAvatar: avatarStore.getCachedAvatar(uid),
       tokenExpiresAt: a.expiresAt || null,
       refreshExpiresAt: a.refreshExpiresAt || null,
       lastRefreshTime: a.lastRefreshTime || null,
@@ -11228,6 +11238,7 @@ function handleApi(req, res) {
         const wasPrimary = primaryAccountStore.get() === uid;
         const r = deleteAccount(DATA_DIR, uid, log);
         if (wasPrimary) primaryAccountStore.set('');
+        avatarStore.deleteCachedAvatar(uid);
         const rulesRemoved = removeAutoCopyAccount(DATA_DIR, uid);
         log(`[delete] 已永久删除账号备份 ${uid}（auth 存档清理 ${r.authFilesRemoved} 个）`);
         return json(res, 200, { ok: true, deleted: r.deleted, uid, rulesRemoved, authFilesRemoved: r.authFilesRemoved });
@@ -11697,6 +11708,7 @@ function handleApi(req, res) {
             : null;
           const cachedCredit = isAccountIdentityExpired(a) ? null : accountCreditCache.get(a.uid);
           return Object.assign({}, a, { creditSegments: [] }, cachedCredit || {}, {
+            cachedAvatar: avatarStore.getCachedAvatar(a.uid),
             checkin: checkinDisplayValue(checked, today),
             activityStreak: growthStreakCache.peek(a.uid),
           });
@@ -12254,6 +12266,39 @@ function handleApi(req, res) {
   if (req.method === 'DELETE' && p === '/api/theme-video') {
     return handleThemeVideoDelete(res, url).catch((e) => {
       if (!res.headersSent) json(res, 500, { ok: false, error: e.message });
+    });
+  }
+
+  if (req.method === 'GET' && p === '/api/avatar-presets') {
+    return json(res, 200, { ok: true, presets: avatarStore.loadPresets() });
+  }
+
+  if (req.method === 'POST' && p === '/api/accounts/avatar-fetch') {
+    return readBody(req).then(async (body) => {
+      const uid = String(body.uid || '').trim();
+      if (!uid || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return json(res, 400, { ok: false, error: 'uid 格式无效' });
+      let avatarUrl = typeof body.avatarUrl === 'string' ? body.avatarUrl.trim() : '';
+      if (!avatarUrl) {
+        const acct = listAccounts(DATA_DIR).find((item) => item.uid === uid);
+        avatarUrl = acct && typeof acct.avatarUrl === 'string' ? acct.avatarUrl.trim() : '';
+      }
+      if (!avatarUrl) return json(res, 200, { ok: true, uid, dataUrl: null, expired: false });
+      const fetched = await fetchAvatarImage(avatarUrl);
+      return json(res, 200, Object.assign({ ok: true, uid }, fetched));
+    });
+  }
+
+  if (req.method === 'POST' && p === '/api/accounts/avatar-cache') {
+    return readBody(req).then((body) => {
+      try {
+        const uid = String(body.uid || '').trim();
+        const dataUrl = String(body.dataUrl || '').trim();
+        const sourceUrl = typeof body.sourceUrl === 'string' ? body.sourceUrl.trim() : '';
+        avatarStore.saveCachedAvatar(uid, dataUrl, sourceUrl);
+        return json(res, 200, { ok: true, uid });
+      } catch (e) {
+        return json(res, 400, { ok: false, error: e.message });
+      }
     });
   }
 

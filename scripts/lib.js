@@ -400,6 +400,7 @@ function authRecordFromJson(file, json, { strict = DYNAMIC_AUTH_DISCOVERY } = {}
     nickname: wdCompatText(acct.nickname),
     uin: typeof acct.uin === 'string' || typeof acct.uin === 'number' ? acct.uin : '',
     phone: wdCompatText(acct.phoneNumber),
+    avatarUrl: typeof acct.avatarUrl === 'string' ? acct.avatarUrl.trim() : '',
     type: typeof acct.type === 'string' ? acct.type : '',
     enterpriseId: String(acct.enterpriseId || '').trim(),
     accountId: accountIdentity(acct),
@@ -1895,6 +1896,7 @@ function listAccounts(dataDir) {
       nickname: '',
       phone: '',
       uin: '',
+      avatarUrl: '',
       tokenExpiresAt: null,
       refreshExpiresAt: null,
       lastRefreshTime: null,
@@ -1909,6 +1911,7 @@ function listAccounts(dataDir) {
         item.nickname = wdCompatText(acct.nickname);
         item.phone = wdCompatText(acct.phoneNumber);
         item.uin = typeof acct.uin === 'string' || typeof acct.uin === 'number' ? acct.uin : '';
+        item.avatarUrl = typeof acct.avatarUrl === 'string' ? acct.avatarUrl.trim() : '';
         item.rawUid = String(acct.uid || uid);
         item.enterpriseId = String(acct.enterpriseId || '').trim();
         item.type = typeof acct.type === 'string' ? acct.type : '';
