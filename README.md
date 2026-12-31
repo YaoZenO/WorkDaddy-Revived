@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/YaoZenO/WorkDaddy-Revived?label=release&color=blue)](https://github.com/YaoZenO/WorkDaddy-Revived/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-9b59b6)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6)](#下载与安装)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6)](#下载与安装)
 [![Changelog](https://img.shields.io/badge/docs-CHANGELOG-brightgreen)](CHANGELOG.md)
 
 </div>
@@ -47,7 +47,7 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 
 ## 界面预览
 
-以下为基于本仓库 `1.2.22` 原版源码 + 脱敏示例数据生成的真实面板截图：
+以下为基于本仓库 `v1.2.26` 源码 + 脱敏示例数据生成的真实面板截图：
 
 **多账号管理**（自动备份凭证、一键切换、到期提醒）：
 
@@ -86,7 +86,8 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 |---|---|---|
 | **标准安装包（推荐）** | `WorkDaddy-Setup-<版本>.exe` | Windows 首次安装或常规使用，自动创建桌面快捷方式与卸载入口 |
 | **绿色便携版** | `WorkDaddy-Portable-<版本>.zip` | Windows 免安装，解压到任意目录后直接运行，方便备份与多机拷贝 |
-| **Linux 安装包（云端构建）** | `WorkDaddy-<版本>-amd64.deb` / `arm64.deb` | Ubuntu/Debian 安装包（由 GitHub Actions 基于同源脚本自动构建） |
+| **Linux 安装包（云端构建）** | `WorkDaddy_<版本>_amd64.deb` / `arm64.deb` | Ubuntu/Debian 安装包（由 GitHub Actions 基于同源脚本自动构建） |
+| **macOS 安装包（云端构建）** | `WorkDaddy-<版本>-arm64.dmg` | Apple Silicon macOS 安装镜像（由 GitHub Actions 基于同源脚本自动构建） |
 
 > **跨平台兼容性说明**：目前 WorkBuddy `5.14.2+` 的启动参数兼容适配（`workbuddy-versioned-patch.js`）仅在 **Windows** 环境下实测验证；Linux（及未来可能补充的 macOS）云端构建包与 Windows 共享同一套前端与核心逻辑，但作者本地暂无 Linux / macOS 真机环境进行端到端实测。如你在非 Windows 平台遇到无法启动、端口连接异常或兼容性问题，欢迎直接提交 [Issue](https://github.com/YaoZenO/WorkDaddy-Revived/issues) 或 [Pull Request](https://github.com/YaoZenO/WorkDaddy-Revived/pulls) 反馈与协作修复。
 
