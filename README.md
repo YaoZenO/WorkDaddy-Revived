@@ -4,12 +4,12 @@
 
 # WorkDaddy-Revived
 
-**保留 WorkDaddy 1.2.22 原版界面的 Windows 维护分支，专注 WorkBuddy 5.14.2+ 兼容性修复**
+**保留 WorkDaddy 1.2.22 原版界面的 Windows 维护分支，持续跟进新版 WorkBuddy 兼容性**
 
 [![Release](https://img.shields.io/github/v/release/YaoZenO/WorkDaddy-Revived?label=release&color=blue)](https://github.com/YaoZenO/WorkDaddy-Revived/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-9b59b6)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6)](#下载与安装)
-[![WorkBuddy](https://img.shields.io/badge/WorkBuddy-5.14.2%2B%20Tested-brightgreen)](#workbuddy-5142-兼容说明)
+[![Changelog](https://img.shields.io/badge/docs-CHANGELOG-brightgreen)](CHANGELOG.md)
 
 </div>
 
@@ -22,7 +22,6 @@
 - [项目简介](#项目简介)
 - [界面预览](#界面预览)
 - [核心功能](#核心功能)
-- [WorkBuddy 5.14.2+ 兼容说明](#workbuddy-5142-兼容说明)
 - [下载与安装](#下载与安装)
 - [使用方法](#使用方法)
 - [配置与数据目录](#配置与数据目录)
@@ -41,6 +40,8 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 - 提供定时签到、任务自动化与第三方模型配置管理等桌面增强能力。
 
 > **前置条件**：本工具是 WorkBuddy 的本地增强插件，使用前需先在本机安装官方 **WorkBuddy** 桌面客户端（本仓库与发行包均不含 WorkBuddy 本体）。
+>
+> **版本记录**：各版本兼容性修复与改动详情请查看 [更新日志（CHANGELOG.md）](CHANGELOG.md)。
 
 ---
 
@@ -74,21 +75,6 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 | **自动化任务** | 每日签到、保持活跃、弹窗清理等内置自动化脚本与任务编排 |
 | **主题与外观** | 内置星云（Nebula）等主题与多套高清壁纸轮换、自定义界面样式 |
 | **模型与增强** | 第三方模型配置管理、角色设定（Persona）、防休眠模式与快捷工具 |
-
----
-
-## WorkBuddy 5.14.2+ 兼容说明
-
-WorkBuddy 升级至 `5.14.2` 后引入了两项机制变化，导致原版 `WorkDaddy 1.2.22` 启动时弹出**「等待 WorkBuddy 调试端口超时（错误码 3）」**：
-
-1. `versions/<ver>/resources/app.asar` 中的 `main/index.js` 新增了 `stripBlockedDebugLaunchArgs`，会在启动阶段移除 `--remote-debugging-port` 参数。
-2. 安装目录改为版本化布局，根目录 `WorkBuddy.exe` 变为 stub 启动器，同时 `WorkBuddy-app.exe` 启用了 Electron ASAR 头部 SHA-256 完整性校验。
-
-**本分支的修复机制（`scripts/workbuddy-versioned-patch.js`）**：
-
-- 启动与重启 WorkBuddy 时，自动读取根目录 `activation.record`（或扫描 `versions/`）定位当前激活版本的 `WorkBuddy-app.exe` 并直接拉起。
-- 首次检测到 `stripBlockedDebugLaunchArgs` 拦截逻辑时，自动将原始 `app.asar` 与 `WorkBuddy-app.exe` 备份至 `%APPDATA%\WorkDaddy\cdp-patch-backups\<版本号>\`，随后执行等长原位兼容适配并同步更新 ASAR header 与可执行文件中的 SHA-256 校验哈希。
-- 若 WorkBuddy 后续升级到新小版本，再次通过 WorkDaddy 启动时会自动识别新版本目录并完成适配。
 
 ---
 
@@ -172,13 +158,15 @@ Windows 默认数据目录为 `%APPDATA%\WorkDaddy`，主要包含：
 
 ```text
 WorkDaddy-Revived/
+├── CHANGELOG.md                             # 逐版本更新与兼容性修复记录
 ├── LICENSE                                  # GNU AGPL v3.0 完整协议文本
 ├── README.md                                # 项目文档
+├── docs/images/                             # 界面预览截图
 └── scripts/
     ├── daemon.js                            # 后台守护进程（CDP 连接、账号同步、本地 API）
     ├── inject.js                            # WorkBuddy 渲染层面板注入脚本
     ├── win-launcher.js                      # Windows 启动入口与进程生命周期管理
-    ├── workbuddy-versioned-patch.js         # WorkBuddy 5.14.2+ 版本化目录与 CDP 兼容模块
+    ├── workbuddy-versioned-patch.js         # WorkBuddy 版本化目录与 CDP 兼容模块
     ├── watchdog.js                          # 守护进程看门狗
     ├── assets/                              # 应用图标与资源
     ├── builtin/                             # 内置主题、壁纸与自动化模板

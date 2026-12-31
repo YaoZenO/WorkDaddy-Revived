@@ -1,0 +1,21 @@
+# 更新日志（Changelog）
+
+本文件记录 **WorkDaddy-Revived**（基于 `babygoton/WorkDaddy` 1.2.22 原版 UI）的逐版本变更、兼容性修复与发布记录。
+
+---
+
+## [v1.2.22-revived.1] - 2026-12-31
+
+### 兼容性修复
+- **修复 WorkBuddy 5.14.2+ 启动报「等待 WorkBuddy 调试端口超时（错误码 3）」**：
+  - WorkBuddy 自 `5.14.2` 起切换为版本化安装目录（根目录 `WorkBuddy.exe` 为 stub 启动器，实际主程序位于 `versions/<ver>/WorkBuddy-app.exe`），并在 `resources/app.asar` 的 `main/index.js` 中新增了 `stripBlockedDebugLaunchArgs`，在启动时移除了 `--remote-debugging-port` 参数；同时 `WorkBuddy-app.exe` 启用了 Electron ASAR 头部 SHA-256 完整性校验。
+  - 新增 `scripts/workbuddy-versioned-patch.js`：
+    - 启动前自动读取 WorkBuddy 根目录的 `activation.record`（或扫描 `versions/` 目录）定位当前激活版本的 `WorkBuddy-app.exe` 并直接拉起。
+    - 按表达式模式检测 `stripBlockedDebugLaunchArgs` 拦截逻辑；首次适配前自动备份原始 `app.asar` 与 `WorkBuddy-app.exe` 至 `%APPDATA%\WorkDaddy\cdp-patch-backups\<版本号>\`，随后执行等长原位兼容处理并同步更新 ASAR header 与可执行文件中的 SHA-256 校验哈希。
+    - 当 WorkBuddy 后续升级至新小版本时，再次通过 WorkDaddy 启动将自动识别新版本并完成适配。
+  - 更新 `scripts/win-launcher.js` 与 `scripts/daemon.js`：在 Windows 冷启动与后台重启分支接入 `resolveAndPatchWorkBuddyBinary`。
+
+### 发行与文档
+- 基于原版 `WorkDaddy 1.2.22` 源码整理独立维护仓库，补齐完整 GNU AGPL v3.0 `LICENSE`、`.gitignore` 与 `scripts/package.json`。
+- 发布 Windows 双形态发行包：`WorkDaddy-Setup-1.2.22.exe`（标准安装包）与 `WorkDaddy-Portable-1.2.22.zip`（绿色便携包）。
+- 补充原版 `1.2.22` 脱敏界面预览截图与使用文档。
