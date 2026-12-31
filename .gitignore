@@ -1,0 +1,26 @@
+# Dependencies & bundled runtime
+scripts/node_modules/
+scripts/runtime/
+
+# Build artifacts & installers
+*.exe
+*.dat
+*.zip
+*.dmg
+*.deb
+*.AppImage
+dist/
+build/
+out/
+
+# Logs, local backups & user data
+*.log
+*.log.*
+*.bak
+*.bak-*
+*.db
+*.db-shm
+*.db-wal
+*.pid
+.DS_Store
+Thumbs.db
