@@ -548,7 +548,7 @@ const primaryAccountStore = createPrimaryAccountStore(DATA_DIR, (uid) => fs.exis
 // 1.2.70：视频壁纸层夹在 body 底色与 #root 之间，毛玻璃主题下正常显示画面。
 // #507: explicit cleanup of old Windows client temp files, only before a verified cold launch.
 // 1.2.81：在共享目标分支加入视频壁纸及失败重试、主题路径边界修复。
-const DAEMON_VERSION = '1.2.22';
+const DAEMON_VERSION = '1.2.24';
 const DAEMON_BUILD_ID = 'release-1.2.22-session-pin-capture';
 const usageReporter = createUsageReporter({ profile: PROFILE.id, version: DAEMON_VERSION });
 configureAutomationRuntime({version: DAEMON_VERSION, profileId: PROFILE.id, platform: process.platform});
@@ -759,12 +759,11 @@ async function selectCdpPort(logFn = log) {
  * 面板红点提示 → 用户点更新 → daemon 下载 dmg + SHA-256 校验 → 挂载拷贝出新 app →
  * 写 apply-update.sh 由独立脚本接管替换（运行中的 app 无法自删，必须由外部脚本完成）→ relaunch。
  */
-const UPDATE_REPO = process.env.WBSWITCH_UPDATE_REPO || 'babygoton/WorkDaddy';
-// 更新源降级链：GitHub 优先，请求失败（超时/非 200/解析失败）自动降级 Gitee 国内镜像。
-// 检测与下载始终使用同一个源；下载 URL 只允许从这两个白名单 origin 派生，不信任响应里的任意 URL。
+const UPDATE_REPO = process.env.WBSWITCH_UPDATE_REPO || 'YaoZenO/WorkDaddy-Revived';
+// 更新源：默认指向当前维护仓库的 GitHub Releases。
+// 下载 URL 只允许从该白名单 origin 派生，不信任响应里的任意 URL。
 const UPDATE_SOURCES = [
   { id: 'github', api: `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, downloadRoot: `https://github.com/${UPDATE_REPO}/releases/download` },
-  { id: 'gitee', api: `https://gitee.com/api/v5/repos/${UPDATE_REPO}/releases/latest`, downloadRoot: `https://gitee.com/${UPDATE_REPO}/releases/download` },
 ];
 const UPDATE_API = UPDATE_SOURCES[0].api; // 首选源（日志/调试兼容保留）
 const UPDATE_CHECK_INTERVAL = 6 * 3600 * 1000; // 每 6 小时检查一次（GitHub 未认证限流 60 次/h）
@@ -13120,7 +13119,7 @@ function handleApi(req, res) {
       version: DAEMON_VERSION,
       appVersion: appVersion,
       license: 'AGPL-3.0',
-      repository: 'https://github.com/babygoton/WorkDaddy',
+      repository: 'https://github.com/YaoZenO/WorkDaddy-Revived',
       principle: '本机回环 CDP 注入 · 不改官方安装包',
       platform: IS_WIN ? 'Windows 10+（x64）' : IS_MAC ? 'macOS 11+' : 'Linux',
       author: WORKDADDY_INSTALL_NAME,

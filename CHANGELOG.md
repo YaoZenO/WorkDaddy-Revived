@@ -4,6 +4,15 @@
 
 ---
 
+## [v1.2.24] - 2026-12-31
+
+### 更新机制修复
+- **切换内置自动更新源至 `YaoZenO/WorkDaddy-Revived`**：
+  - 将 `scripts/daemon.js` 中的默认 `UPDATE_REPO` 由已失效的旧仓库切换为 `YaoZenO/WorkDaddy-Revived`，移除失效的 Gitee 更新源，并同步更新「关于」页中的 GitHub 仓库与 Issues 链接。
+  - 将版本号递增至 `1.2.24`（高于旧版缓存的 `1.2.23`），此后在本仓库发布标准 `v<x.y.z>` Release 与 `WorkDaddy-Setup-<x.y.z>.exe` 后，客户端「关于」页可自动检测并一键下载校验更新。
+
+---
+
 ## [v1.2.22-revived.1] - 2026-12-31
 
 ### 兼容性修复

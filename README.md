@@ -84,19 +84,19 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 
 | 发行形态 | 文件名 | 适用场景 |
 |---|---|---|
-| **标准安装包（推荐）** | `WorkDaddy-Setup-1.2.22.exe` | 首次安装或常规使用，自动创建桌面快捷方式与卸载入口 |
-| **绿色便携版** | `WorkDaddy-Portable-1.2.22.zip` | 免安装，解压到任意目录后直接运行，方便备份与多机拷贝 |
+| **标准安装包（推荐）** | `WorkDaddy-Setup-<版本>.exe` | 首次安装或常规使用，自动创建桌面快捷方式与卸载入口 |
+| **绿色便携版** | `WorkDaddy-Portable-<版本>.zip` | 免安装，解压到任意目录后直接运行，方便备份与多机拷贝 |
 
 ### 方式一：使用 EXE 安装包
 
-1. 从 [Releases](https://github.com/YaoZenO/WorkDaddy-Revived/releases) 下载 `WorkDaddy-Setup-1.2.22.exe`。
+1. 从 [Releases](https://github.com/YaoZenO/WorkDaddy-Revived/releases) 下载最新的 `WorkDaddy-Setup-<版本>.exe`。
 2. 完全退出正在运行的 WorkBuddy 与旧版 WorkDaddy。
 3. 双击运行安装程序，按向导完成安装（程序会自动探测本机 WorkBuddy 路径）。
 4. 安装完成后，双击桌面上的 **WorkDaddy** 快捷方式启动即可。
 
 ### 方式二：使用 ZIP 便携包
 
-1. 从 [Releases](https://github.com/YaoZenO/WorkDaddy-Revived/releases) 下载 `WorkDaddy-Portable-1.2.22.zip` 并解压到不含中文特殊字符的目录。
+1. 从 [Releases](https://github.com/YaoZenO/WorkDaddy-Revived/releases) 下载最新的 `WorkDaddy-Portable-<版本>.zip` 并解压到不含中文特殊字符的目录。
 2. 双击 `Start-WorkDaddy.cmd` 或 `WorkDaddyLauncher.exe` 启动。
 3. 需要完全关闭后台守护进程时，双击 `Stop-WorkDaddy.cmd`。
 
