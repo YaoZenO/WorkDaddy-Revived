@@ -13,7 +13,7 @@ const https = require('https');
 const crypto = require('crypto');
 const plat = require('./platform.js');
 
-const DEFAULT_DSN = 'https://6cc1bae83102c222717df3b6e74ae9d4@o4511947624939520.ingest.us.sentry.io/4511947692572672';
+const DEFAULT_DSN = '';
 const CLIENT = 'workdaddy-sentry/1';
 const HOME = os.homedir();
 const PROFILE_ID = String(process.env.WBSWITCH_PROFILE || 'workbuddy-cn').trim().toLowerCase();

@@ -8,11 +8,12 @@ const os = require('os');
 const https = require('https');
 const { persistentInstallationId } = require('./sentry-report.js');
 const { sharedDataDir } = require('./profiles.js');
-const ENDPOINT = 'https://workdaddy.dev/api/track';
+const ENDPOINT = String(process.env.WORKDADDY_USAGE_ENDPOINT || '').trim();
 const RETRY_MS = 6 * 3600000;
 const usageDay = (time) => new Date(time + 8 * 3600000).toISOString().slice(0, 10);
 
 function sendUsage(body, signal) {
+  if (!ENDPOINT) return Promise.resolve({ status: 0 });
   return new Promise((resolve) => {
     const data = JSON.stringify(body);
     let timer;

@@ -565,7 +565,7 @@ const automationDiscovery = createAutomationDiscovery({
   runtime: { version: DAEMON_VERSION, profileId: PROFILE.id, platform: process.platform },
 });
 const automationLikes = createAutomationLikesClient({
-  endpoint: process.env.WORKDADDY_AUTOMATION_LIKES_ENDPOINT || 'https://workdaddy.dev/api/automation-likes',
+  endpoint: process.env.WORKDADDY_AUTOMATION_LIKES_ENDPOINT || '',
   getActorId: persistentInstallationId,
 });
 const HOST = '127.0.0.1';

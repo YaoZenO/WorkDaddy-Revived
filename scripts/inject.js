@@ -13096,7 +13096,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         setTimeout: setBuildTimeout, clearTimeout: function (id) { clearTimeout(id); },
         openWebsite: function () {
           api('/api/open-url', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ url: 'https://www.workdaddy.dev' })
+            body: JSON.stringify({ url: 'https://github.com/YaoZenO/WorkDaddy-Revived' })
           }).catch(function (e) { toast('打开官网失败: ' + (e.message || e), true, root); });
         },
         unlockDebug: function () {

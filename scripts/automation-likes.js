@@ -2,7 +2,7 @@
 
 const TASK_KEY = /^[0-9a-f]{64}$/i;
 const CACHE_TTL_MS = 20 * 1000;
-const DEFAULT_ENDPOINT = 'https://workdaddy.dev/api/automation-likes';
+const DEFAULT_ENDPOINT = '';
 
 function normalizeKeys(tasks) {
   return [...new Set((Array.isArray(tasks) ? tasks : []).map(task => String(task && task.key || '').trim().toLowerCase()).filter(key => TASK_KEY.test(key)))];
@@ -40,6 +40,7 @@ function createAutomationLikesClient(options = {}) {
   }
 
   async function request(url, init = {}) {
+    if (!endpoint) throw new Error('未配置公开任务收藏服务');
     const response = await fetchImpl(url, { ...init, headers: { Accept: 'application/json', ...(init.headers || {}) } });
     let body = null;
     try { body = await response.json(); } catch (_) {}
@@ -48,6 +49,7 @@ function createAutomationLikesClient(options = {}) {
   }
 
   async function getFavorites(tasks) {
+    if (!endpoint) return {};
     const keys = normalizeKeys(tasks);
     if (!keys.length) return {};
     const signature = keys.join(',');
