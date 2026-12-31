@@ -68,10 +68,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build Linux .deb (${{ matrix.arch }})
         env:
-          WORKDADDY_BUILD_PROFILE: workbuddy-cn
+          WORKDADDY_BUILD_PROFILE: cn
           WORKDADDY_BUILD_ARCH: ${{ matrix.arch }}
           WORKDADDY_BUILD_VERSION: ${{ needs.resolve-meta.outputs.version }}
-        run: bash scripts/build-linux-deb.sh
+        run: |
+          bash scripts/build-linux-deb.sh
+          ls -lh release/linux/*.deb
       - name: Attach Linux .deb to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
