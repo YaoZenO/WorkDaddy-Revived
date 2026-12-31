@@ -84,8 +84,11 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 
 | 发行形态 | 文件名 | 适用场景 |
 |---|---|---|
-| **标准安装包（推荐）** | `WorkDaddy-Setup-<版本>.exe` | 首次安装或常规使用，自动创建桌面快捷方式与卸载入口 |
-| **绿色便携版** | `WorkDaddy-Portable-<版本>.zip` | 免安装，解压到任意目录后直接运行，方便备份与多机拷贝 |
+| **标准安装包（推荐）** | `WorkDaddy-Setup-<版本>.exe` | Windows 首次安装或常规使用，自动创建桌面快捷方式与卸载入口 |
+| **绿色便携版** | `WorkDaddy-Portable-<版本>.zip` | Windows 免安装，解压到任意目录后直接运行，方便备份与多机拷贝 |
+| **Linux 安装包（云端构建）** | `WorkDaddy-<版本>-amd64.deb` / `arm64.deb` | Ubuntu/Debian 安装包（由 GitHub Actions 基于同源脚本自动构建） |
+
+> **跨平台兼容性说明**：目前 WorkBuddy `5.14.2+` 的启动参数兼容适配（`workbuddy-versioned-patch.js`）仅在 **Windows** 环境下实测验证；Linux（及未来可能补充的 macOS）云端构建包与 Windows 共享同一套前端与核心逻辑，但作者本地暂无 Linux / macOS 真机环境进行端到端实测。如你在非 Windows 平台遇到无法启动、端口连接异常或兼容性问题，欢迎直接提交 [Issue](https://github.com/YaoZenO/WorkDaddy-Revived/issues) 或 [Pull Request](https://github.com/YaoZenO/WorkDaddy-Revived/pulls) 反馈与协作修复。
 
 ### 方式一：使用 EXE 安装包
 
