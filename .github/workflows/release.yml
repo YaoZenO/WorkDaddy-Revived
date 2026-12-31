@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       platforms:
-        description: 'Platforms to build (all | linux | windows)'
+        description: 'Platforms to build (all | linux | windows | macos)'
         required: false
         default: 'all'
         type: choice
@@ -19,6 +19,7 @@ on:
           - all
           - linux
           - windows
+          - macos
 
 permissions:
   contents: write
@@ -31,6 +32,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       build_linux: ${{ steps.meta.outputs.build_linux }}
       build_windows: ${{ steps.meta.outputs.build_windows }}
+      build_macos: ${{ steps.meta.outputs.build_macos }}
     steps:
       - id: meta
         shell: bash
@@ -54,6 +56,11 @@ jobs:
             echo "build_windows=true" >> "$GITHUB_OUTPUT"
           else
             echo "build_windows=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$PLATFORMS" = "all" ] || [ "$PLATFORMS" = "macos" ]; then
+            echo "build_macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_macos=false" >> "$GITHUB_OUTPUT"
           fi
 
   build-linux:
@@ -119,3 +126,22 @@ jobs:
           files: |
             release/windows/WorkDaddy-Setup-*.exe
             release/windows/WorkDaddy-Portable-*.zip
+
+  build-macos:
+    needs: resolve-meta
+    if: needs.resolve-meta.outputs.build_macos == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build macOS .dmg (arm64)
+        env:
+          WORKDADDY_BUILD_ARCH: arm64
+          WORKDADDY_BUILD_VERSION: ${{ needs.resolve-meta.outputs.version }}
+        run: |
+          bash scripts/build-mac-dmg-ci.sh
+          ls -lh release/macos/*.dmg
+      - name: Attach macOS .dmg to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve-meta.outputs.tag }}
+          files: release/macos/*.dmg
