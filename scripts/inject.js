@@ -16342,14 +16342,38 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return tag ? '<span class="wbs-checkin-slot">' + tag + '</span>' : '';
     }
 
+    function isFreeQuotaLimit(record) {
+      return !!(record && (record.limitCategory === 'free-quota' || record.source === 'free-quota-progress'));
+    }
+
+    function sortModelLimitRecords(records) {
+      return (Array.isArray(records) ? records : []).filter(function (record) {
+        return record && record.modelId;
+      }).slice().sort(function (a, b) {
+        var fa = isFreeQuotaLimit(a) ? 0 : 1;
+        var fb = isFreeQuotaLimit(b) ? 0 : 1;
+        if (fa !== fb) return fa - fb;
+        return Number(b.observedAt || 0) - Number(a.observedAt || 0);
+      });
+    }
+
     function modelLimitKind(record) {
+      if (isFreeQuotaLimit(record)) return wbsTranslateString('免费模型限制', WBS_LANGUAGE);
       return Number(record && record.reasonCode) === 6000
         ? wbsTranslateString('用量限制', WBS_LANGUAGE)
         : wbsTranslateString('频率限制', WBS_LANGUAGE);
     }
 
+    function modelLimitPaidNote(record) {
+      if (!isFreeQuotaLimit(record) || !record.paidAvailable || !record.paidMultiplier) return '';
+      var prefix = record.freeQuotaStatus === 'authorized'
+        ? wbsTranslateString('已开启付费继续使用', WBS_LANGUAGE)
+        : wbsTranslateString('可付费继续使用', WBS_LANGUAGE);
+      return prefix + '（' + String(record.paidMultiplier) + '）';
+    }
+
     function modelLimitResetLabel(record, unknown) {
-      var key = Number(record && record.reasonCode) === 6000 ? '预计恢复' : '预计解封';
+      var key = (isFreeQuotaLimit(record) || Number(record && record.reasonCode) === 6000) ? '预计恢复' : '预计解封';
       return wbsTranslateString(key + (unknown ? '：时间未知' : '：'), WBS_LANGUAGE);
     }
 
@@ -16359,58 +16383,87 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       var line = reset && isFinite(reset)
         ? modelLimitResetLabel(record, false) + fmtDateTimeSeconds(reset) + '（' + wbsTranslateString(fmtCreditExpiry(reset), WBS_LANGUAGE) + '）'
         : modelLimitResetLabel(record, true);
-      return name + '\n' + modelLimitKind(record) + '\n' + line;
+      var paid = modelLimitPaidNote(record);
+      return name + '\n' + modelLimitKind(record) + '\n' + line + (paid ? '\n' + paid : '');
     }
 
     function modelRateLimitBadgeHtml(a) {
-      var records = a && Array.isArray(a.modelRateLimits) ? a.modelRateLimits.filter(function (record) {
-        return record && record.modelId;
-      }) : [];
+      var records = sortModelLimitRecords(a && a.modelRateLimits);
       if (!records.length) return '';
       var details = records.map(modelRateLimitTip).join('\n\n');
-      var label = records.length === 1 ? wbsTranslateString('模型限制', WBS_LANGUAGE) : wbsTranslateString('模型限制·', WBS_LANGUAGE) + records.length;
+      var allFree = records.every(isFreeQuotaLimit);
+      var baseText = allFree ? '免费模型限制' : '模型限制';
+      var label = records.length === 1 ? wbsTranslateString(baseText, WBS_LANGUAGE) : wbsTranslateString(baseText + '·', WBS_LANGUAGE) + records.length;
       var attr = esc(details).replace(/"/g, '&quot;');
       var uid = escAttr(a && a.uid || '');
       return '<span class="wbs-model-rate-limit-slot"><button type="button" class="wbs-model-rate-limit wbs-ck wbs-checkin-tag ok" data-uid="' + uid + '" aria-label="' + attr + '" aria-controls="wbs-status-popover" aria-expanded="false">' + esc(label) + '</button></span>';
     }
 
     function modelRateLimitPopoverHtml(account) {
-      var records = account && Array.isArray(account.modelRateLimits) ? account.modelRateLimits.filter(function (record) {
-        return record && record.modelId;
-      }) : [];
+      var records = sortModelLimitRecords(account && account.modelRateLimits);
+      var hasFree = records.some(isFreeQuotaLimit);
+      var allFree = records.length > 0 && records.every(isFreeQuotaLimit);
+      var headTitle = allFree || hasFree ? '免费模型限制' : '模型限制';
       var rows = records.map(function (record) {
         var name = String(record.modelName || record.modelId || '未知模型');
         var reset = record.resetAt ? Number(record.resetAt) : 0;
         var resetText = reset && isFinite(reset) ? fmtDateTimeSeconds(reset) : wbsTranslateString('时间未知', WBS_LANGUAGE);
         var remaining = reset && isFinite(reset) ? '（' + wbsTranslateString(fmtCreditExpiry(reset), WBS_LANGUAGE) + '）' : '';
-        return '<div class="wbs-daily-detail wbs-model-rate-limit-detail"><i class="rate-limit"></i>' +
-          '<span>' + modelLimitKind(record) + '</span><b class="wbs-model-rate-limit-model">' + esc(name) + '</b>' +
-          '<span>' + modelLimitResetLabel(record, !reset) + '</span><b class="wbs-model-rate-limit-reset">' + esc(reset ? resetText + remaining : wbsTranslateString('时间未知', WBS_LANGUAGE)) + '</b></div>';
+        var paidNote = modelLimitPaidNote(record);
+        return '<div class="wbs-model-rate-limit-card">' +
+          '<div class="wbs-model-rate-limit-top"><span class="wbs-model-rate-limit-title"><i class="rate-limit"></i><b class="wbs-model-rate-limit-model">' + esc(name) + '</b></span><span class="wbs-model-rate-limit-kind">' + modelLimitKind(record) + '</span></div>' +
+          '<div class="wbs-model-rate-limit-meta"><span>' + modelLimitResetLabel(record, !reset) + '</span><b class="wbs-model-rate-limit-reset">' + esc(reset ? resetText + remaining : wbsTranslateString('时间未知', WBS_LANGUAGE)) + '</b></div>' +
+          (paidNote ? '<div class="wbs-model-rate-limit-paid-note">' + esc(paidNote) + '</div>' : '') +
+          '</div>';
       }).join('');
-      return '<div class="wbs-daily-popover-head"><strong>' + wbsTranslateString('模型限制', WBS_LANGUAGE) + '</strong><span>' + wbsTranslateString('账号状态', WBS_LANGUAGE) + '</span></div>' +
+      return '<div class="wbs-daily-popover-head"><strong>' + wbsTranslateString(headTitle, WBS_LANGUAGE) + '</strong><span>' + wbsTranslateString('账号状态', WBS_LANGUAGE) + '</span></div>' +
         (rows || '<div class="wbs-daily-popover-empty">' + wbsTranslateString('当前没有有效的模型限制记录', WBS_LANGUAGE) + '</div>');
     }
 
     function modelRateLimitSummaryPopoverHtml(accounts) {
-      var groups = [];
+      var freeGroups = [];
+      var otherGroups = [];
+      var totalAccountSet = {};
+      function renderSummaryRow(record) {
+        var name = String(record.modelName || record.modelId || '未知模型');
+        var reset = record.resetAt ? Number(record.resetAt) : 0;
+        var hasReset = !!reset && isFinite(reset);
+        var resetText = reset && isFinite(reset) ? fmtDateTimeSeconds(reset) : wbsTranslateString('时间未知', WBS_LANGUAGE);
+        var remaining = reset && isFinite(reset) ? '（' + wbsTranslateString(fmtCreditExpiry(reset), WBS_LANGUAGE) + '）' : '';
+        var paidNote = modelLimitPaidNote(record);
+        return '<div class="wbs-model-rate-limit-summary-item">' +
+          '<div class="wbs-model-rate-limit-top"><b class="wbs-model-rate-limit-model">' + esc(name) + '</b><span class="wbs-model-rate-limit-kind">' + modelLimitKind(record) + '</span></div>' +
+          '<div class="wbs-model-rate-limit-meta"><span class="wbs-model-rate-limit-reset-label">' + modelLimitResetLabel(record, false) + '</span><b class="wbs-model-rate-limit-reset">' + esc(hasReset ? resetText + remaining : wbsTranslateString('时间未知', WBS_LANGUAGE)) + '</b></div>' +
+          (paidNote ? '<div class="wbs-model-rate-limit-paid-note">' + esc(paidNote) + '</div>' : '') +
+          '</div>';
+      }
       (Array.isArray(accounts) ? accounts : []).forEach(function (account) {
-        var records = account && Array.isArray(account.modelRateLimits) ? account.modelRateLimits.filter(function (record) {
-          return record && record.modelId;
-        }) : [];
+        var records = sortModelLimitRecords(account && account.modelRateLimits);
         if (!records.length) return;
+        totalAccountSet[String(account.uid || '')] = true;
         var accountName = accountDisplayName(account, state.mask);
-        var rows = records.map(function (record) {
-          var name = String(record.modelName || record.modelId || '未知模型');
-          var reset = record.resetAt ? Number(record.resetAt) : 0;
-          var hasReset = !!reset && isFinite(reset);
-          var resetText = reset && isFinite(reset) ? fmtDateTimeSeconds(reset) : wbsTranslateString('时间未知', WBS_LANGUAGE);
-          var remaining = reset && isFinite(reset) ? '（' + wbsTranslateString(fmtCreditExpiry(reset), WBS_LANGUAGE) + '）' : '';
-          return '<div class="wbs-model-rate-limit-summary-row"><b class="wbs-model-rate-limit-model">' + esc(name) + '</b><span>' + modelLimitKind(record) + '</span><span class="wbs-model-rate-limit-reset-label">' + modelLimitResetLabel(record, false) + '</span><b class="wbs-model-rate-limit-reset">' + esc(hasReset ? resetText + remaining : wbsTranslateString('时间未知', WBS_LANGUAGE)) + '</b></div>';
-        }).join('');
-        groups.push('<section class="wbs-model-rate-limit-account-group"><div class="wbs-model-rate-limit-account-head"><strong>' + esc(accountName) + '</strong><span>' + records.length + wbsTranslateString(' 个模型', WBS_LANGUAGE) + '</span></div>' + rows + '</section>');
+        var freeRecords = records.filter(isFreeQuotaLimit);
+        var otherRecords = records.filter(function (record) { return !isFreeQuotaLimit(record); });
+        if (freeRecords.length) {
+          freeGroups.push('<section class="wbs-model-rate-limit-account-group"><div class="wbs-model-rate-limit-account-head"><strong>' + esc(accountName) + '</strong><span>' + freeRecords.length + wbsTranslateString(' 个模型', WBS_LANGUAGE) + '</span></div>' + freeRecords.map(renderSummaryRow).join('') + '</section>');
+        }
+        if (otherRecords.length) {
+          otherGroups.push('<section class="wbs-model-rate-limit-account-group"><div class="wbs-model-rate-limit-account-head"><strong>' + esc(accountName) + '</strong><span>' + otherRecords.length + wbsTranslateString(' 个模型', WBS_LANGUAGE) + '</span></div>' + otherRecords.map(renderSummaryRow).join('') + '</section>');
+        }
       });
-      return '<div class="wbs-daily-popover-head"><strong>' + wbsTranslateString('模型限制', WBS_LANGUAGE) + '</strong><span>' + wbsTranslateString('{n} 个账号', WBS_LANGUAGE).replace('{n}', groups.length) + '</span></div>' +
-        (groups.join('') || '<div class="wbs-daily-popover-empty">' + wbsTranslateString('当前没有有效的模型限制记录', WBS_LANGUAGE) + '</div>');
+      var accountCount = Object.keys(totalAccountSet).length;
+      var hasFree = freeGroups.length > 0;
+      var hasOther = otherGroups.length > 0;
+      var headTitle = hasFree ? '免费模型限制' : '模型限制';
+      var body = '';
+      if (hasFree && hasOther) {
+        body = '<div class="wbs-model-rate-limit-section-title">' + wbsTranslateString('免费模型限制', WBS_LANGUAGE) + '</div>' + freeGroups.join('') +
+          '<div class="wbs-model-rate-limit-section-title">' + wbsTranslateString('其他模型限制', WBS_LANGUAGE) + '</div>' + otherGroups.join('');
+      } else {
+        body = freeGroups.join('') + otherGroups.join('');
+      }
+      return '<div class="wbs-daily-popover-head"><strong>' + wbsTranslateString(headTitle, WBS_LANGUAGE) + '</strong><span>' + wbsTranslateString('{n} 个账号', WBS_LANGUAGE).replace('{n}', accountCount) + '</span></div>' +
+        (body || '<div class="wbs-daily-popover-empty">' + wbsTranslateString('当前没有有效的模型限制记录', WBS_LANGUAGE) + '</div>');
     }
 
     function creditBlockHtml(credits, segments, account) {
@@ -17977,6 +18030,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         account.creditUnlimited = !!result.unlimited;
         account.creditExpired = false;
         if (Object.prototype.hasOwnProperty.call(result, 'todayUsage')) account.todayUsage = result.todayUsage;
+        if (Array.isArray(result.modelRateLimits)) account.modelRateLimits = result.modelRateLimits;
         updateCreditCell(uid, account.credits, account.creditSegments);
         updateCreditSummaryFromAccounts();
       }).catch(function (error) {
@@ -18609,7 +18663,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '.wbs-root .wbs-daily-rings:focus-visible{outline:2px solid var(--wb-icon-secondary,#666);outline-offset:2px}',
     '.wbs-checkin-tag.fail{background:rgba(239,68,68,.1);color:#dc2626}',
     '.wbs-model-rate-limit-slot{display:inline-flex;align-items:center;min-width:0}.wbs-model-rate-limit{appearance:none;-webkit-appearance:none;font:inherit;cursor:pointer;transition:background-color .15s,box-shadow .15s,color .15s}.wbs-model-rate-limit:hover,.wbs-model-rate-limit[aria-expanded="true"]{background:color-mix(in srgb,var(--wbs-badge-bg) 84%,white);box-shadow:0 2px 8px rgba(0,0,0,.14)}.wbs-model-rate-limit:focus-visible{outline:2px solid color-mix(in srgb,var(--wbs-badge-bg) 45%,transparent);outline-offset:2px}',
-    '.wbs-status-popover.is-rate-limit{width:500px;max-width:calc(100vw - 16px);overflow-x:auto}.wbs-status-popover.is-rate-limit-summary{width:360px;max-width:calc(100vw - 16px);overflow-x:auto}.wbs-model-rate-limit-detail{grid-template-columns:8px auto minmax(0,1fr) auto auto;gap:7px}.wbs-model-rate-limit-detail b{white-space:nowrap;overflow-wrap:normal}.wbs-model-rate-limit-detail .wbs-model-rate-limit-model{text-align:left}.wbs-model-rate-limit-detail i.rate-limit{color:var(--wb-color-text-primary,#1f1f1f)}.wbs-model-rate-limit-account-group{padding:7px 0 2px;border-top:1px solid var(--wb-border-subtle,rgba(20,24,32,.1))}.wbs-model-rate-limit-account-group:first-of-type{padding-top:0;border-top:0}.wbs-model-rate-limit-account-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 2px}.wbs-model-rate-limit-account-head strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.wbs-model-rate-limit-account-head span{flex:0 0 auto;color:var(--wb-icon-tertiary,#7c818b);font-size:10px;white-space:nowrap}.wbs-model-rate-limit-summary-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto minmax(0,auto);align-items:center;gap:7px;min-height:28px;margin-top:4px;padding:0 8px;border:1px solid var(--wb-border-subtle,rgba(20,24,32,.1));border-radius:8px;background:color-mix(in srgb,var(--wb-bg-secondary,#f6f7f8) 72%,transparent)}.wbs-model-rate-limit-summary-row>span{color:var(--wb-color-text-secondary,#5f6368);white-space:nowrap}.wbs-model-rate-limit-summary-row>b{min-width:0;font-size:11px;font-weight:650;white-space:nowrap;overflow-wrap:normal}.wbs-model-rate-limit-summary-row .wbs-model-rate-limit-model{text-align:left}.wbs-model-rate-limit-summary-row .wbs-model-rate-limit-reset{text-align:right}',
+    '.wbs-status-popover.is-rate-limit{width:380px;max-width:calc(100vw - 16px);overflow-x:auto}.wbs-status-popover.is-rate-limit-summary{width:380px;max-width:calc(100vw - 16px);overflow-x:auto}.wbs-model-rate-limit-card{display:flex;flex-direction:column;margin-top:4px;border:1px solid var(--wb-border-subtle,rgba(20,24,32,.1));border-radius:8px;background:color-mix(in srgb,var(--wb-bg-secondary,#f6f7f8) 72%,transparent);overflow:hidden}.wbs-model-rate-limit-section-title{margin:6px 2px 2px;font-size:11px;font-weight:650;color:var(--wb-color-text-secondary,#5f6368)}.wbs-model-rate-limit-account-group{padding:7px 0 2px;border-top:1px solid var(--wb-border-subtle,rgba(20,24,32,.1))}.wbs-model-rate-limit-account-group:first-of-type{padding-top:0;border-top:0}.wbs-model-rate-limit-account-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 2px}.wbs-model-rate-limit-account-head strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.wbs-model-rate-limit-account-head span{flex:0 0 auto;color:var(--wb-icon-tertiary,#7c818b);font-size:10px;white-space:nowrap}.wbs-model-rate-limit-summary-item{margin-top:4px;border:1px solid var(--wb-border-subtle,rgba(20,24,32,.1));border-radius:8px;background:color-mix(in srgb,var(--wb-bg-secondary,#f6f7f8) 72%,transparent);overflow:hidden}.wbs-model-rate-limit-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px 2px}.wbs-model-rate-limit-title{display:inline-flex;align-items:center;gap:6px;min-width:0}.wbs-model-rate-limit-title i.rate-limit{width:6px;height:6px;border-radius:50%;background:currentColor;color:var(--wb-color-text-primary,#1f1f1f);flex:0 0 auto}.wbs-model-rate-limit-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650;text-align:left}.wbs-model-rate-limit-kind{flex:0 0 auto;padding:1px 6px;border-radius:999px;font-size:10px;line-height:16px;color:var(--wb-color-text-secondary,#5f6368);background:color-mix(in srgb,var(--wb-border-subtle,rgba(20,24,32,.12)) 75%,transparent);white-space:nowrap}.wbs-model-rate-limit-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 9px 6px;font-size:11px;color:var(--wb-color-text-secondary,#5f6368)}.wbs-model-rate-limit-meta>span{flex:0 0 auto;white-space:nowrap}.wbs-model-rate-limit-reset{min-width:0;font-size:11px;font-weight:600;color:var(--wb-color-text-primary,#1f1f1f);white-space:nowrap;text-align:right}.wbs-model-rate-limit-paid-note{padding:4px 9px 6px;font-size:11px;color:var(--wb-color-text-secondary,#5f6368);border-top:1px dashed var(--wb-border-subtle,rgba(20,24,32,.08))}',
     ':is(html.cb-dark,html[data-theme="dark"],body[data-vscode-theme-name*="dark" i]) .wbs-model-rate-limit:hover,:is(html.cb-dark,html[data-theme="dark"],body[data-vscode-theme-name*="dark" i]) .wbs-model-rate-limit[aria-expanded="true"]{background:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 3px 10px rgba(0,0,0,.12)}',
     '.wbs-ck.pending{color:var(--wb-icon-tertiary,#999)}',
     '.wbs-ck.fail{color:#f53f3f}',

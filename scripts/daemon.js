@@ -548,7 +548,7 @@ const primaryAccountStore = createPrimaryAccountStore(DATA_DIR, (uid) => fs.exis
 // 1.2.70：视频壁纸层夹在 body 底色与 #root 之间，毛玻璃主题下正常显示画面。
 // #507: explicit cleanup of old Windows client temp files, only before a verified cold launch.
 // 1.2.81：在共享目标分支加入视频壁纸及失败重试、主题路径边界修复。
-const DAEMON_VERSION = '1.2.24';
+const DAEMON_VERSION = '1.2.25';
 const DAEMON_BUILD_ID = 'release-1.2.22-session-pin-capture';
 const usageReporter = createUsageReporter({ profile: PROFILE.id, version: DAEMON_VERSION });
 configureAutomationRuntime({version: DAEMON_VERSION, profileId: PROFILE.id, platform: process.platform});
@@ -10352,6 +10352,186 @@ async function robustFetchEnterpriseResource(accessToken, enterpriseId, domain) 
   throw lastErr || new Error('企业积分查询返回空结果');
 }
 
+const FREE_QUOTA_CATALOG_TTL_MS = 10 * 60 * 1000;
+const FREE_QUOTA_ACCOUNT_TTL_MS = 60 * 1000;
+const freeQuotaCatalogState = { fetchedAt: 0, models: new Map(), inFlight: null };
+const freeQuotaAccountCache = new Map();
+const freeQuotaAccountInFlight = new Map();
+
+function formatPaidMultiplier(rawCredits) {
+  const text = String(rawCredits || '').trim();
+  if (!text) return '';
+  const match = /(\d+(?:\.\d+)?)/.exec(text);
+  if (!match) return '';
+  const num = Number(match[1]);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  return `${match[1]}x`;
+}
+
+function isFreeCatalogModel(model, byId) {
+  if (!model || typeof model.id !== 'string' || !model.id) return false;
+  const id = model.id.trim();
+  if (!id || id.endsWith('-paid') || /^(auto|auto-chat|fast-model|balanced-model|deep-model)$/i.test(id)) return false;
+  if (id.startsWith('custom-local:') || id.startsWith('buddy-model:')) return false;
+  const hasPaidPair = byId.has(`${id}-paid`);
+  const creditsText = String(model.credits || '').trim();
+  const isZeroCredits = /(?:^|\D)0(?:\.0+)?(?:\D|$)/.test(creditsText);
+  const tags = Array.isArray(model.tags) ? model.tags : [];
+  const hasFreeTag = tags.some((t) => /免费|free/i.test(String(t || '')));
+  return hasPaidPair || isZeroCredits || hasFreeTag;
+}
+
+async function fetchFreeQuotaModelCatalog(accessToken, force = false) {
+  const now = Date.now();
+  if (!force && freeQuotaCatalogState.models.size > 0 && now - freeQuotaCatalogState.fetchedAt < FREE_QUOTA_CATALOG_TTL_MS) {
+    return freeQuotaCatalogState.models;
+  }
+  if (freeQuotaCatalogState.inFlight) return freeQuotaCatalogState.inFlight;
+  const apiHost = PROFILE.apiHost || 'https://www.codebuddy.cn';
+  const task = (async () => {
+    const r = await fetch(`${apiHost}/v2/enterprises/personal/models`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/json, text/plain, */*',
+        'x-client-platform': 'web',
+        origin: apiHost,
+        authorization: `Bearer ${accessToken}`,
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) throw new Error(`模型列表接口 HTTP ${r.status}`);
+    const payload = await r.json();
+    const list = Array.isArray(payload && payload.data)
+      ? payload.data
+      : (Array.isArray(payload && payload.data && payload.data.models) ? payload.data.models : []);
+    const byId = new Map();
+    for (const item of list) {
+      if (item && typeof item.id === 'string' && item.id.trim()) byId.set(item.id.trim(), item);
+    }
+    const freeModels = new Map();
+    for (const item of list) {
+      if (!isFreeCatalogModel(item, byId)) continue;
+      const id = item.id.trim();
+      const paidModel = byId.get(`${id}-paid`);
+      const paidMultiplier = formatPaidMultiplier(paidModel && paidModel.credits) || formatPaidMultiplier(item.credits);
+      freeModels.set(id, {
+        id,
+        name: String(item.name || id).trim(),
+        paidId: paidModel ? paidModel.id : '',
+        paidMultiplier,
+      });
+    }
+    if (freeModels.size > 0) {
+      freeQuotaCatalogState.models = freeModels;
+      freeQuotaCatalogState.fetchedAt = Date.now();
+    }
+    return freeQuotaCatalogState.models;
+  })();
+  freeQuotaCatalogState.inFlight = task;
+  try {
+    return await task;
+  } finally {
+    if (freeQuotaCatalogState.inFlight === task) freeQuotaCatalogState.inFlight = null;
+  }
+}
+
+async function fetchAccountFreeQuotaLimits(uid, accessToken, force = false) {
+  const accountUid = String(uid || '').trim();
+  if (!accountUid || !accessToken || PROFILE.kind !== 'workbuddy') return [];
+  const now = Date.now();
+  const cached = freeQuotaAccountCache.get(accountUid);
+  if (!force && cached && now - cached.fetchedAt < FREE_QUOTA_ACCOUNT_TTL_MS) {
+    return cached.records.filter((r) => !r.resetAt || r.resetAt > now);
+  }
+  if (freeQuotaAccountInFlight.has(accountUid)) return freeQuotaAccountInFlight.get(accountUid);
+  const task = (async () => {
+    const catalog = await fetchFreeQuotaModelCatalog(accessToken, false);
+    const modelIds = Array.from(catalog.keys());
+    if (!modelIds.length) {
+      freeQuotaAccountCache.set(accountUid, { fetchedAt: Date.now(), records: [] });
+      return [];
+    }
+    const apiHost = PROFILE.apiHost || 'https://www.codebuddy.cn';
+    const chunks = [];
+    for (let i = 0; i < modelIds.length; i += 20) chunks.push(modelIds.slice(i, i + 20));
+    const responses = await Promise.all(chunks.map(async (chunk) => {
+      const r = await fetch(`${apiHost}/v2/chat/rate-limit/progress`, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json, text/plain, */*',
+          'content-type': 'application/json',
+          'x-client-platform': 'web',
+          origin: apiHost,
+          authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ models: chunk }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!r.ok) throw new Error(`免费额度接口 HTTP ${r.status}`);
+      return r.json();
+    }));
+    const observedAt = Date.now();
+    const records = [];
+    for (const payload of responses) {
+      const list = Array.isArray(payload && payload.data && payload.data.models) ? payload.data.models : [];
+      for (const item of list) {
+        if (!item || typeof item.model !== 'string' || !item.model.trim()) continue;
+        const modelId = item.model.trim();
+        const status = typeof item.status === 'string' ? item.status.trim() : '';
+        const percent = Number(item.percent);
+        const exhausted = status === 'exhausted' || status === 'pending_auth' || status === 'authorized' || (Number.isFinite(percent) && percent >= 100);
+        if (!exhausted) continue;
+        const resetSec = Number(item.reset_at);
+        const resetAt = Number.isFinite(resetSec) && resetSec > 0 ? Math.floor(resetSec * 1000) : null;
+        if (resetAt && resetAt <= observedAt) continue;
+        const meta = catalog.get(modelId) || { name: modelId, paidMultiplier: '' };
+        const paidMultiplier = meta.paidMultiplier || '';
+        const paidAvailable = !!(paidMultiplier && (status === 'pending_auth' || status === 'authorized'));
+        records.push({
+          modelId,
+          modelName: meta.name || modelId,
+          resetAt,
+          observedAt,
+          source: 'free-quota-progress',
+          reasonCode: 6000,
+          limitCategory: 'free-quota',
+          freeQuotaStatus: status || 'exhausted',
+          remainPercent: 0,
+          paidAvailable,
+          paidMultiplier,
+        });
+      }
+    }
+    freeQuotaAccountCache.set(accountUid, { fetchedAt: observedAt, records });
+    return records;
+  })();
+  freeQuotaAccountInFlight.set(accountUid, task);
+  try {
+    return await task;
+  } finally {
+    if (freeQuotaAccountInFlight.get(accountUid) === task) freeQuotaAccountInFlight.delete(accountUid);
+  }
+}
+
+function mergeAccountModelLimits(freeRecords, dbRecords) {
+  const free = Array.isArray(freeRecords) ? freeRecords : [];
+  const db = Array.isArray(dbRecords) ? dbRecords : [];
+  const seenFree = new Set(free.map((item) => String(item && item.modelId || '')));
+  const rest = db.filter((item) => item && item.modelId && !seenFree.has(String(item.modelId)));
+  return [...free, ...rest];
+}
+
+function readAccountAccessToken(uid) {
+  try {
+    const file = accountBackupFile(uid);
+    if (!fs.existsSync(file)) return '';
+    const j = wdCompatDecryptAuthJson(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return wdCompatAuthToken(j.auth) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
 /**
  * 老备份可能没记 enterpriseId：企业版账号（type ∈ {ultimate, exclusive}）从
  * 用户信息接口 /console/accounts 补一次（官方 session.account 的数据来源）。
@@ -11521,12 +11701,30 @@ function handleApi(req, res) {
             activityStreak: growthStreakCache.peek(a.uid),
           });
         });
-        return CREDIT_USAGE_STORE.listModelRateLimits(accounts.map((a) => a.uid), Date.now()).catch((error) => {
+        return Promise.all([
+          CREDIT_USAGE_STORE.listModelRateLimits(accounts.map((a) => a.uid), Date.now()).catch((error) => {
             log('[model-rate-limit] 读取 SQLite 标记失败: ' + error.message);
             return {};
-          })
-        .then((modelRateLimits) => {
-          const withLimits = enriched.map((account) => Object.assign({}, account, { modelRateLimits: modelRateLimits[account.uid] || [] }));
+          }),
+          Promise.all(enriched.map(async (account) => {
+            if (isAccountIdentityExpired(account) || account.creditExpired) return [account.uid, []];
+            const tk = readAccountAccessToken(account.uid);
+            if (!tk) return [account.uid, []];
+            try {
+              const records = await fetchAccountFreeQuotaLimits(account.uid, tk, false);
+              return [account.uid, records];
+            } catch (error) {
+              log(`[free-quota] 查询 ${account.uid} 免费额度失败: ${error.message}`);
+              const cached = freeQuotaAccountCache.get(account.uid);
+              return [account.uid, cached ? cached.records : []];
+            }
+          })),
+        ])
+        .then(([modelRateLimits, freeQuotaEntries]) => {
+          const freeQuotaMap = Object.fromEntries(freeQuotaEntries);
+          const withLimits = enriched.map((account) => Object.assign({}, account, {
+            modelRateLimits: mergeAccountModelLimits(freeQuotaMap[account.uid], modelRateLimits[account.uid]),
+          }));
           return listDailyUsage(withLimits, today)
           .then((summaries) => {
             const withUsage = withLimits.map((account) => summaries[account.uid]
@@ -11566,7 +11764,21 @@ function handleApi(req, res) {
               return { synced: false };
             })
           : Promise.resolve({ synced: false });
-        const [r, usage] = await Promise.all([fetchCredits(tk, j.account), usagePromise]);
+        const freeQuotaPromise = fetchAccountFreeQuotaLimits(uid, tk, true)
+          .catch((error) => {
+            log(`[free-quota] 查询 ${uid} 免费额度失败: ${error.message}`);
+            const cached = freeQuotaAccountCache.get(uid);
+            return cached ? cached.records : [];
+          });
+        const dbLimitsPromise = CREDIT_USAGE_STORE.listModelRateLimits([uid], Date.now())
+          .then((map) => map[uid] || [])
+          .catch(() => []);
+        const [r, usage, freeLimits, dbLimits] = await Promise.all([
+          fetchCredits(tk, j.account),
+          usagePromise,
+          freeQuotaPromise,
+          dbLimitsPromise,
+        ]);
         const payload = {
           ok: true,
           uid,
@@ -11580,6 +11792,7 @@ function handleApi(req, res) {
           segments: r.segments,
           unlimited: !!r.unlimited,
           cycleResetTime: r.cycleResetTime || null,
+          modelRateLimits: mergeAccountModelLimits(freeLimits, dbLimits),
         };
         // Cache failures must not turn a successful credit query into an error.
         try { accountCreditCache.set(uid, r); } catch (_) { log('[credits] 本地积分缓存写入失败'); }

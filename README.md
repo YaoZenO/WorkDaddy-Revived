@@ -71,7 +71,7 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 |---|---|
 | **多账号管理** | 自动备份已登录账号凭证、多账号列表展示、一键无感切号与主账号管理 |
 | **会话同步与迁移** | 跨账号会话同步、置顶状态同步、会话分支（Fork）与本地备份恢复 |
-| **额度与统计** | 账号积分与 Token 用量统计、分段消耗记录与缓存分析 |
+| **额度与统计** | 账号积分与 Token 用量统计、分段消耗记录、**免费模型额度限制置顶提示（含恢复时间与付费继续使用倍率如 `0.03x`）** |
 | **自动化任务** | 每日签到、保持活跃、弹窗清理等内置自动化脚本与任务编排 |
 | **主题与外观** | 跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃外观切换、头像与悬浮机器人样式、自动贴边及毛玻璃壁纸设置 |
 | **模型与增强** | 第三方模型配置管理、角色设定（Persona）、防休眠模式与快捷工具 |
@@ -102,11 +102,12 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 
 ### 方式三：覆盖已有 WorkDaddy 1.2.22
 
-若你本机已安装原版 `WorkDaddy 1.2.22`，只需完全退出程序后，将本仓库的以下 3 个文件复制到安装目录的 `scripts/` 下覆盖同名文件即可：
+若你本机已安装原版 `WorkDaddy 1.2.22`，只需完全退出程序后，将本仓库的以下 4 个文件复制到安装目录的 `scripts/` 下覆盖同名文件即可：
 
 - `scripts/workbuddy-versioned-patch.js`
 - `scripts/win-launcher.js`
 - `scripts/daemon.js`
+- `scripts/inject.js`
 
 ---
 
@@ -189,7 +190,7 @@ WorkDaddy-Revived/
    ```
 3. 使用 Inno Setup 6 编译安装包与便携包：
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1 -Profile workbuddy-cn -Version 1.2.22
+   powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1 -Profile workbuddy-cn -Version 1.2.25
    ```
 
 ---
