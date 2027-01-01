@@ -4,6 +4,20 @@
 
 ---
 
+## [v1.2.27] - 2027-01-01
+
+### 维护迁移与云端服务接入
+- **全面去上游域名与地址迁移**：
+  - 将 Windows 安装包元数据（`scripts/win/workdaddy.iss`）、Linux systemd 文档链接（`scripts/systemd-install-linux.sh`）与面板标题跳转地址（`scripts/inject.js`）全面迁移至 `YaoZenO/WorkDaddy-Revived`。
+- **接入独立 Sentry 错误诊断**：
+  - 在 `scripts/sentry-report.js` 中切换为专属 Sentry 项目（`yao-rk/workdaddy-revived`）DSN，完整支持异常堆栈与运行诊断收集。
+- **接入自托管 Cloudflare Workers + D1 统计与收藏后端**：
+  - 将匿名装机量/日活统计（`scripts/usage-report.js`）与公开自动化任务收藏/点赞（`scripts/automation-likes.js`、`scripts/daemon.js`）接入专属 Cloudflare Worker（`https://workdaddy-api.yaozeno.workers.dev`），彻底恢复云端计数与收藏能力。
+- **完善三平台 GitHub Actions 自动发布**：
+  - 集成 Windows（`Setup.exe` + `Portable.zip`）、Linux（`amd64/arm64 .deb`）与 macOS（`arm64 .dmg`）自动化构建与 Release 挂载流程。
+
+---
+
 ## [v1.2.26] - 2027-01-01
 
 ### 功能新增与界面优化

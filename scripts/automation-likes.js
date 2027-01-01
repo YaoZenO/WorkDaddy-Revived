@@ -2,7 +2,7 @@
 
 const TASK_KEY = /^[0-9a-f]{64}$/i;
 const CACHE_TTL_MS = 20 * 1000;
-const DEFAULT_ENDPOINT = '';
+const DEFAULT_ENDPOINT = 'https://workdaddy-api.yaozeno.workers.dev/api/automation-likes';
 
 function normalizeKeys(tasks) {
   return [...new Set((Array.isArray(tasks) ? tasks : []).map(task => String(task && task.key || '').trim().toLowerCase()).filter(key => TASK_KEY.test(key)))];
