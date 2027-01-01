@@ -1656,12 +1656,40 @@ async function ensureDaemonNative(nodeBin) {
   throw error;
 }
 
-async function waitForWorkBuddyCdpNative(binary) {
-  await runPendingClientTempCleanup(DATA_DIR, PROFILE, {
-    // Cleanup is optional: if CIM cannot verify even a headless/prewarm process,
-    // defer it rather than relying only on the native installation-path filter.
-    isStopped: () => !nativeWorkBuddyRunning() && getWorkBuddyProcesses().length === 0,
+function hasAnyProfileProcessNameRunning() {
+  if (process.platform !== 'win32') return false;
+  const expected = new Set([...PROFILE_PROCESS_NAMES].map((n) => String(n).toLowerCase()));
+  // Also guard versioned WorkBuddy-app.exe when profile targets WorkBuddy.exe
+  if (expected.has('workbuddy.exe')) expected.add('workbuddy-app.exe');
+  if (expected.has('workbuddyai.exe')) expected.add('workbuddyai-app.exe');
+  const res = spawnSync('tasklist', ['/FO', 'CSV', '/NH'], {
+    encoding: 'utf8', timeout: 5000, windowsHide: true,
   });
+  // Fail-closed: if tasklist fails or times out, treat client as potentially running.
+  if (res.error || res.status !== 0) return true;
+  const lines = String(res.stdout || '').split(/\r?\n/);
+  for (const line of lines) {
+    const m = line.match(/^"([^"]+)"/);
+    if (m && expected.has(m[1].toLowerCase())) return true;
+  }
+  return false;
+}
+
+async function waitForWorkBuddyCdpNative(binary) {
+  const cleanupStartedAt = Date.now();
+  const cleanupResult = await runPendingClientTempCleanup(DATA_DIR, PROFILE, {
+    // Fast fail-closed check: native Go helper + lightweight tasklist image-name check (no PowerShell CIM).
+    isStopped: () => !nativeWorkBuddyRunning() && !hasAnyProfileProcessNameRunning(),
+    onStart: (plan) => {
+      log(`检测到待清理客户端临时文件（${plan && plan.entryCount || 0} 项），开始执行启动前清理`);
+      showWindowsNotification(WBS_BRAND, '正在清理旧临时文件，完成后将自动打开 WorkBuddy，请勿重复点击……');
+    },
+  });
+  if (cleanupResult && !cleanupResult.skipped) {
+    log(`客户端临时文件清理完成: entries=${cleanupResult.removedEntries || 0} bytes=${cleanupResult.removedBytes || 0} elapsedMs=${Date.now() - cleanupStartedAt}`);
+  } else if (cleanupResult && cleanupResult.skipped && cleanupResult.skipped !== 'not-requested' && cleanupResult.skipped !== 'unsupported') {
+    log(`客户端临时文件清理已跳过: reason=${cleanupResult.skipped} elapsedMs=${Date.now() - cleanupStartedAt}`);
+  }
   let restartedAfterHandoff = false;
   let retriedAfterUpdate = false;
   let installationChanged = false;

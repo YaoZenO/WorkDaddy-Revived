@@ -126,7 +126,7 @@ function requestClientTempCleanup(dataDir, profile, pending, platform = process.
   return { supported: true, pending };
 }
 
-async function runPendingClientTempCleanup(dataDir, profile, { platform = process.platform, isStopped } = {}) {
+async function runPendingClientTempCleanup(dataDir, profile, { platform = process.platform, isStopped, onStart } = {}) {
   if (!supported(profile, platform)) return { skipped: 'unsupported' };
   const locations = paths(dataDir, profile);
   // Even a cancelled request must not allow another launcher past an active cleanup.
@@ -147,13 +147,16 @@ async function runPendingClientTempCleanup(dataDir, profile, { platform = proces
     const cutoff = state.requestedAt - RETENTION_DAYS * 86400000;
     const planned = await scan(locations, cutoff);
     result.incomplete = planned.incomplete;
+    if (planned.entries.length > 0 && typeof onStart === 'function') {
+      Promise.resolve().then(() => onStart({ entryCount: planned.entries.length, bytes: planned.bytes })).catch(() => {});
+    }
     let lastProcessCheck = 0;
     const deadline = Date.now() + 30000;
     for (const entry of planned.entries) {
       if (Date.now() > deadline) { result.incomplete = true; break; }
       const current = readState(locations.state);
       if (!current.pending || current.id !== state.id) return { ...result, skipped: 'cancelled' };
-      if (Date.now() - lastProcessCheck > 2000) {
+      if (Date.now() - lastProcessCheck > 5000) {
         if (!await stopped()) return { ...result, skipped: 'client-running' };
         lastProcessCheck = Date.now();
       }
@@ -173,7 +176,7 @@ async function runPendingClientTempCleanup(dataDir, profile, { platform = proces
     return result;
   } catch (_) {
     return { ...result, skipped: 'scan-failed' };
-  } finally { fs.unlinkSync(locations.lock); }
+  } finally { try { fs.unlinkSync(locations.lock); } catch (_) {} }
 }
 
 module.exports = { inspectClientTemp, requestClientTempCleanup, runPendingClientTempCleanup };
