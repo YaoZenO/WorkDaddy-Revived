@@ -110,8 +110,12 @@ WorkBuddy 桌面客户端默认在同一台电脑上仅维护单个登录态。*
 
 - `scripts/workbuddy-versioned-patch.js`
 - `scripts/win-launcher.js`
+- `scripts/client-temp.js`
 - `scripts/lib.js`
 - `scripts/avatar-store.js`
+- `scripts/sentry-report.js`
+- `scripts/usage-report.js`
+- `scripts/automation-likes.js`
 - `scripts/daemon.js`
 - `scripts/inject.js`
 - `scripts/assets/avatars/`（内置 9 款 AI 预设头像与清单）
@@ -160,6 +164,7 @@ Windows 默认数据目录为 `%APPDATA%\WorkDaddy`，主要包含：
 | 升级 WorkBuddy 后启动异常或想还原官方原文件 | 关闭 WorkBuddy，将 `%APPDATA%\WorkDaddy\cdp-patch-backups\<版本号>\` 下的 `app.asar` 与 `WorkBuddy-app.exe` 覆盖回 WorkBuddy 对应版本目录即可完全恢复 |
 | 面板未自动出现 | 检查 `%APPDATA%\WorkDaddy\daemon.log` 中是否有 `inject.js 已执行` 或端口占用记录；确认 WorkBuddy 是通过 WorkDaddy 启动而非直接点击官方图标启动 |
 | 切换账号后未触发新版重启逻辑 | 若后台常驻 daemon 进程是在覆盖更新前启动的，运行 `Stop-WorkDaddy.cmd` 或重启一次电脑即可加载最新 `daemon.js` |
+| 启动时触发临时文件清理导致短暂等待 | `v1.2.28` 起清理期间会弹出 Windows 系统通知提示进度并采用原生 `tasklist` 快速校验；等待通知结束后窗口会自动拉起，无需重复双击 |
 
 ---
 
@@ -199,7 +204,7 @@ WorkDaddy-Revived/
    ```
 3. 使用 Inno Setup 6 编译安装包与便携包：
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1 -Profile workbuddy-cn -Version 1.2.26
+   powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1 -Profile workbuddy-cn -Version 1.2.28
    ```
 
 ---

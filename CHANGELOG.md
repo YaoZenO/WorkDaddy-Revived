@@ -4,6 +4,15 @@
 
 ---
 
+## [v1.2.28] - 2027-01-01
+
+### 启动性能与体验优化
+- **优化启动前客户端临时文件清理性能与提示**：
+  - 在 `scripts/win-launcher.js` 中新增基于 Windows 原生 `tasklist` 的快速 fail-closed 进程名检查（覆盖常规与版本化 `WorkBuddy-app.exe`），替代清理循环中反复拉起 PowerShell CIM 的高开销校验。
+  - 在 `scripts/client-temp.js` 与 `scripts/win-launcher.js` 中新增 `onStart` 进度通知回调：当检测到需清理的过期临时文件时，立即弹出 Windows 系统提示并记录清理条目数、释放字节与耗时日志，避免长时间无提示静默阻塞导致重复点击启动器。
+
+---
+
 ## [v1.2.27] - 2027-01-01
 
 ### 维护迁移与云端服务接入
